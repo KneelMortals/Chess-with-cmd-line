@@ -23,7 +23,7 @@ def full_event(
     wtime: int = 60_000,
     btime: int = 60_000,
 ) -> dict[str, Any]:
-    state = {
+    state: dict[str, Any] = {
         "type": "gameState",
         "moves": moves,
         "wtime": wtime,
@@ -318,7 +318,7 @@ async def test_terminal_prints_clocks_with_moves_not_periodically(
     await handler(full, change)
     capsys.readouterr()
 
-    state_event = {
+    state_event: dict[str, Any] = {
         "type": "gameState",
         "moves": "e2e4",
         "wtime": 890_000,

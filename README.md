@@ -280,6 +280,12 @@ The repository ships two Pyright configurations:
 Both point Pyright at the repository's `venv`, so the editor checks the same
 packages the client actually runs against.
 
+Both files also promote the `reportUnknown*` rules to `error`. Pylance applies
+those rules even in `standard` mode, while the `pyright` command-line tool
+leaves them off there. Enabling them explicitly keeps the editor and the
+command line in agreement, so a problem cannot appear in VS Code while the
+command line still reports success.
+
 The mocked test suite covers:
 
 - SAN and UCI parsing, castling, en passant, and all four promotion choices
