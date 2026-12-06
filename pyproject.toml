@@ -1,0 +1,23 @@
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+extend-exclude = ["venv"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "C4",
+    "PIE",
+    "PT",
+    "RET",
+    "RUF",
+    "ASYNC",
+    "BLE",
+    "TID",
+    "YTT",
+]

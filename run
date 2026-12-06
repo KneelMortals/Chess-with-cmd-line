@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Start Kneel Mortals.
+#
+# On first use this creates ./venv, installs the dependencies, and then starts
+# the client. The client asks for a Lichess token once and stores it in the
+# macOS Keychain (or in a private file on other systems).
+
+set -euo pipefail
+
+PROJECT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
+cd "$PROJECT_DIR"
+
+PYTHON_BIN="${PYTHON:-python3}"
+VENV_DIR="$PROJECT_DIR/venv"
+STAMP_FILE="$VENV_DIR/.requirements-stamp"
+
+if [ ! -x "$VENV_DIR/bin/python" ]; then
+  echo "Creating a virtual environment in $VENV_DIR"
+  "$PYTHON_BIN" -m venv "$VENV_DIR"
+fi
+
+if [ ! -f "$STAMP_FILE" ] || [ "$PROJECT_DIR/requirements.txt" -nt "$STAMP_FILE" ]; then
+  echo "Installing dependencies"
+  "$VENV_DIR/bin/python" -m pip install --upgrade pip
+  "$VENV_DIR/bin/python" -m pip install -r "$PROJECT_DIR/requirements.txt"
+  touch "$STAMP_FILE"
+fi
+
+exec "$VENV_DIR/bin/python" "$PROJECT_DIR/main.py" "$@"
