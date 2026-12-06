@@ -1,3 +1,49 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# The distribution name must not be "chess": that name belongs to the
+# python-chess library on PyPI, and installing this project would replace it.
+name = "chess-lichess-client"
+dynamic = ["version"]
+description = "A text-only terminal client for playing chess on Lichess"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "kneel-mortals" }]
+keywords = ["chess", "lichess", "terminal", "cli", "board-game"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Games/Entertainment :: Board Games",
+]
+dependencies = [
+    "aiohttp>=3.11,<4",
+    "python-chess>=1.999,<2",
+]
+
+[project.scripts]
+chess = "chess_client.main:main"
+
+[project.urls]
+Homepage = "https://github.com/kneel-mortals/chess"
+Issues = "https://github.com/kneel-mortals/chess/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "chess_client.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["chess_client*"]
+namespaces = false
+
 [tool.ruff]
 line-length = 88
 target-version = "py311"

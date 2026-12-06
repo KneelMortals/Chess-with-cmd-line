@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from config import (
+from chess_client.config import (
     TIME_CONTROL_PRESETS,
     ConfigurationError,
     MatchmakingConfig,

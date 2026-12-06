@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import chess
 
-from lichess_api import BadRequestError, GameClient, ResourceNotFoundError
+from .lichess_api import BadRequestError, GameClient, ResourceNotFoundError
 
 
 class InvalidMoveError(ValueError):

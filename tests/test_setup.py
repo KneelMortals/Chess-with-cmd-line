@@ -7,10 +7,10 @@ from typing import Self
 
 import pytest
 
-import main
-from credentials import Credentials, CredentialStore
-from lichess_api import AccountMismatchError, AuthenticationError
-from terminal_ui import TerminalUI
+from chess_client import main
+from chess_client.credentials import Credentials, CredentialStore
+from chess_client.lichess_api import AccountMismatchError, AuthenticationError
+from chess_client.terminal_ui import TerminalUI
 
 TOKEN = "secret-test-token-never-print-this"
 USERNAME = "kneel_mortals"

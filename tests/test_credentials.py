@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from credentials import (
+from chess_client.credentials import (
     CREDENTIALS_FILE_ENV,
     CredentialError,
     Credentials,
@@ -62,7 +62,7 @@ def security_calls(monkeypatch: pytest.MonkeyPatch) -> SecurityCalls:
         captured.calls.append({"args": list(args), "input": input})
         return captured.result
 
-    monkeypatch.setattr("credentials.subprocess.run", fake_run)
+    monkeypatch.setattr("chess_client.credentials.subprocess.run", fake_run)
     return captured
 
 

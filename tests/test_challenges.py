@@ -11,9 +11,9 @@ from typing import Any
 import aiohttp
 import pytest
 
-from challenges import ChallengeError, ChallengeManager
-from config import MatchmakingConfig
-from lichess_api import ConnectCallback, NoticeCallback
+from chess_client.challenges import ChallengeError, ChallengeManager
+from chess_client.config import MatchmakingConfig
+from chess_client.lichess_api import ConnectCallback, NoticeCallback
 
 CONFIG = MatchmakingConfig(
     category="rapid",

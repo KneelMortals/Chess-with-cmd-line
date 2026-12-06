@@ -7,8 +7,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, cast
 
-from config import MatchmakingConfig
-from lichess_api import SeekClient
+from .config import MatchmakingConfig
+from .lichess_api import SeekClient
 
 
 class MatchmakingError(RuntimeError):

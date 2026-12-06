@@ -1,15 +1,18 @@
-"""Kneel Mortals - a text-only Lichess terminal chess client."""
+"""Chess - a text-only Lichess terminal chess client."""
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import getpass
+import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
-from challenges import ChallengeError, ChallengeManager
-from config import (
+from . import __version__
+from .challenges import ChallengeError, ChallengeManager
+from .config import (
     DEFAULT_USERNAME,
     MAX_CHALLENGE_INCREMENT_SECONDS,
     MAX_SEEK_INCREMENT_SECONDS,
@@ -19,14 +22,14 @@ from config import (
     load_local_env,
     normalize_lichess_username,
 )
-from credentials import (
+from .credentials import (
     CredentialError,
     Credentials,
     CredentialStore,
     default_store,
     resolve_credentials,
 )
-from game import (
+from .game import (
     DuplicateMoveError,
     GameFinishedError,
     GameSession,
@@ -35,7 +38,7 @@ from game import (
     NotYourTurnError,
     StateChange,
 )
-from lichess_api import (
+from .lichess_api import (
     AccountClient,
     AccountMismatchError,
     AuthenticationError,
@@ -47,8 +50,8 @@ from lichess_api import (
     RateLimitError,
     ResourceNotFoundError,
 )
-from matchmaking import AcceptedGame, MatchmakingError, MatchmakingManager
-from terminal_ui import TerminalInput, TerminalUI
+from .matchmaking import AcceptedGame, MatchmakingError, MatchmakingManager
+from .terminal_ui import TerminalInput, TerminalUI
 
 CONTINUE = "continue"
 LEAVE = "leave"
@@ -215,7 +218,7 @@ async def _wait_for_matchmaking(
 
     try:
         while True:
-            ui.prompt("kneel> ")
+            ui.prompt("chess> ")
             done, _ = await asyncio.wait(
                 {match_task, input_task},
                 return_when=asyncio.FIRST_COMPLETED,
@@ -267,7 +270,7 @@ async def _wait_for_challenge(
 
     try:
         while True:
-            ui.prompt("kneel> ")
+            ui.prompt("chess> ")
             done, _ = await asyncio.wait(
                 {challenge_task, input_task},
                 return_when=asyncio.FIRST_COMPLETED,
@@ -347,7 +350,7 @@ class GameUIHandler:
             self._result_shown = True
             self.ui.result(change.result)
         elif not state.is_over:
-            self.ui.ensure_prompt("kneel> ")
+            self.ui.ensure_prompt("chess> ")
 
 
 async def _handle_game_command(
@@ -433,7 +436,7 @@ async def _play_game(
 
     try:
         while not session_task.done():
-            ui.prompt("kneel> ")
+            ui.prompt("chess> ")
             done, _ = await asyncio.wait(
                 {input_task, session_task},
                 return_when=asyncio.FIRST_COMPLETED,
@@ -709,7 +712,7 @@ async def first_run_setup(
     """Ask for a Lichess token once, verify it, and store it securely."""
 
     ui.section("FIRST-RUN SETUP")
-    ui.status("Kneel Mortals needs a Lichess personal access token.")
+    ui.status("Chess needs a Lichess personal access token.")
     ui.status("Create one at: https://lichess.org/account/oauth/token")
     ui.status("Grant the 'Play games' (board:play) permission.")
     ui.status("Direct challenges also work with 'Challenge others' (challenge:write).")
@@ -787,7 +790,7 @@ async def run_app() -> int:
                 )
             except AccountMismatchError as exc:
                 raise AccountMismatchError(
-                    f"{exc} Remove the saved token and start Kneel Mortals again "
+                    f"{exc} Remove the saved token and start Chess again "
                     "to set up the other account."
                 ) from exc
             ui.account_connected(account)
@@ -815,7 +818,72 @@ async def run_app() -> int:
         terminal_input.close()
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """Build the command line parser for the client."""
+
+    parser = argparse.ArgumentParser(
+        prog="chess",
+        description=(
+            "Play real human chess games on Lichess from the terminal. "
+            "The client uses the official Lichess Board API with a personal "
+            "access token."
+        ),
+        epilog=(
+            "Run without arguments for the interactive menu: random "
+            "matchmaking, a direct challenge by username, or exit."
+        ),
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"Chess {__version__}",
+    )
+    parser.add_argument(
+        "--username",
+        metavar="NAME",
+        help=(
+            "Lichess username to verify the token against. Defaults to the "
+            "username entered during first-run setup."
+        ),
+    )
+    parser.add_argument(
+        "--clear-token",
+        action="store_true",
+        help="Remove the stored Lichess token and exit.",
+    )
+    return parser
+
+
+def _clear_stored_token() -> int:
+    """Delete the saved token from the local credential store."""
+
+    store = default_store()
+    try:
+        store.clear()
+    except CredentialError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 6
+    print(f"Removed the saved token from the {store.name}.")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the client and return the process exit code."""
+
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+
+    if arguments.clear_token:
+        return _clear_stored_token()
+
+    if arguments.username:
+        try:
+            username = normalize_lichess_username(arguments.username)
+        except ConfigurationError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        os.environ["LICHESS_USERNAME"] = username
+
     try:
         return asyncio.run(run_app())
     except ConfigurationError as exc:

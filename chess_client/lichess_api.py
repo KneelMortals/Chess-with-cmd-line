@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import aiohttp
 
-from config import USER_AGENT
+from .config import USER_AGENT
 
 
 class LichessAPIError(RuntimeError):

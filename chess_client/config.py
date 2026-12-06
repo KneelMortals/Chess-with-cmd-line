@@ -10,10 +10,10 @@ from pathlib import Path
 DEFAULT_USERNAME = "kneel_mortals"
 EXPECTED_USERNAME = DEFAULT_USERNAME
 LICHESS_BASE_URL = "https://lichess.org"
-USER_AGENT = "kneel-mortals/1.0 (terminal chess client)"
+USER_AGENT = "chess/1.0 (terminal chess client)"
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-ENV_FILE = PROJECT_ROOT / ".env"
+PACKAGE_ROOT = Path(__file__).resolve().parent
+SOURCE_ROOT = PACKAGE_ROOT.parent
 _LOCAL_ENV_KEYS = {"LICHESS_TOKEN", "LICHESS_USERNAME"}
 
 # Lichess speed boundaries, in seconds of initial clock plus increment.
@@ -24,6 +24,21 @@ MAX_CLOCK_SECONDS = 10800
 # Official request limits.
 MAX_SEEK_INCREMENT_SECONDS = 180
 MAX_CHALLENGE_INCREMENT_SECONDS = 60
+
+
+def _locate_env_file() -> Path:
+    """Return the optional local dotenv file.
+
+    A source checkout keeps it beside `pyproject.toml`. An installed copy has
+    no checkout around it, so the current working directory is used instead.
+    """
+
+    if (SOURCE_ROOT / "pyproject.toml").is_file():
+        return SOURCE_ROOT / ".env"
+    return Path.cwd() / ".env"
+
+
+ENV_FILE = _locate_env_file()
 
 
 class ConfigurationError(RuntimeError):
@@ -181,7 +196,10 @@ def save_credentials(
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(payload)
         os.replace(temporary_path, path)
-        os.chmod(path, 0o600)
+        if os.name == "posix":
+            # Windows has no POSIX permissions; it protects the file through
+            # the user profile directory instead.
+            os.chmod(path, 0o600)
     finally:
         with contextlib.suppress(FileNotFoundError):
             temporary_path.unlink()

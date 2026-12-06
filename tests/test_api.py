@@ -13,8 +13,8 @@ from typing import Any, Self, cast
 import aiohttp
 import pytest
 
-from config import MatchmakingConfig
-from lichess_api import (
+from chess_client.config import MatchmakingConfig
+from chess_client.lichess_api import (
     AccountMismatchError,
     AuthenticationError,
     BadRequestError,
@@ -26,7 +26,7 @@ from lichess_api import (
     RateLimitError,
     ResourceNotFoundError,
 )
-from matchmaking import MatchmakingError, MatchmakingManager
+from chess_client.matchmaking import MatchmakingError, MatchmakingManager
 
 TOKEN = "secret-test-token-never-print-this"
 

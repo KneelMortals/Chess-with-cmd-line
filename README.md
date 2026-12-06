@@ -1,16 +1,20 @@
-# Kneel Mortals - Lichess Terminal Chess Client
+# Chess - Lichess Terminal Chess Client
 
-Kneel Mortals is a text-only terminal client for playing real human games on
+Chess is a text-only terminal client for playing real human games on
 Lichess with a regular account and a personal access token. There is no
-chessboard, ASCII board, browser, GUI, engine, evaluation, or move suggestion.
+chessboard, ASCII board, browser, GUI, engine, evaluation, or move
+suggestion.
 
-The client uses the **official Lichess Board API** and the official challenge
-endpoints. It does not use the Bot API and does not require `bot:play`.
+The client uses the **official Lichess Board API** and the official
+challenge endpoints. It does not use the Bot API and does not require
+`bot:play`.
+
+It runs on **macOS, Linux, and Windows**.
 
 ## Features
 
 - One-time first-run setup: the client asks for a Lichess token once and
-  stores it in the macOS Keychain (or in a private file elsewhere)
+  stores it in the operating system's secret store
 - Random human matchmaking through an official real-time seek
 - Direct challenges by Lichess username, with the official challenge endpoint
 - Rapid and Classical time controls, with configurable clock and increment
@@ -22,34 +26,77 @@ endpoints. It does not use the Bot API and does not require `bot:play`.
 - Draw offer, accept, decline, resign, and abort commands
 - Explicit handling for HTTP 400, 401, 403, 404, and 429 responses
 - Non-blocking terminal input: opponent moves continue to arrive while you type
+- Installs as a normal command called `chess`
 
 ## Requirements
 
-- macOS with a current Python 3 (Python 3.11 or newer is recommended)
+- macOS, Linux, or Windows
+- Python 3.11 or newer
 - A Lichess regular account
 - A Lichess personal access token (the client helps you create one)
 - Network access to `https://lichess.org`
 
 ## Quick start
 
+### macOS and Linux
+
 ```sh
-git clone <your-fork-or-repository-url> kneel-mortals
-cd kneel-mortals
+git clone https://github.com/kneel-mortals/chess.git
+cd chess
 ./run
 ```
 
-The `run` script creates `venv`, installs the dependencies, and starts the
-client. The first launch asks for your Lichess username and token, verifies
-them against `GET /api/account`, saves them, and never asks again.
+### Windows
+
+```bat
+git clone https://github.com/kneel-mortals/chess.git
+cd chess
+run.cmd
+```
+
+The launcher creates `venv`, installs the dependencies, and starts the
+client. The first launch asks for your Lichess username and token,
+verifies them against `GET /api/account`, saves them, and never asks
+again.
 
 If you prefer to manage the environment yourself:
 
 ```sh
+# macOS and Linux
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
-python main.py
+pip install -e .
+chess
 ```
+
+```bat
+rem Windows
+python -m venv venv
+venv\Scripts\activate
+pip install -e .
+chess
+```
+
+The client also runs as a module, which is handy when the `chess` command
+is not on your PATH:
+
+```sh
+python -m chess_client
+```
+
+The command is called `chess`. The installed Python distribution is named
+`chess-lichess-client`, because `chess` is already the name of the
+python-chess library on PyPI and the two must not overwrite each other.
+
+## Command line
+
+| Command | Effect |
+| --- | --- |
+| `chess` | Start the interactive client |
+| `chess --username NAME` | Verify the token against a specific Lichess account |
+| `chess --clear-token` | Remove the stored token and exit |
+| `chess --version` | Print the version |
+| `chess --help` | Print the full option list |
 
 ## First-run setup
 
@@ -66,19 +113,31 @@ Where the token is stored:
 
 | Platform | Store | Notes |
 | --- | --- | --- |
-| macOS | Login Keychain (`kneel-mortals-lichess`) | Written through `/usr/bin/security`; the value never appears in the process list |
-| Other systems | `~/.config/kneel-mortals/credentials.env` | Owner-only file (`0600`) outside the repository |
+| macOS | Login Keychain (`chess-lichess`) | Written through `/usr/bin/security`; the value never appears in the process list |
+| Windows | Credential Manager (`Chess:LichessToken`) | Written through the official `CredWriteW` function; Windows encrypts it with DPAPI |
+| Linux and others | `~/.config/chess/credentials.env` | Owner-only file (`0600`) outside the repository |
 
 The token is never printed, logged, committed, or included in an error
-message. Override the store with `KNEEL_MORTALS_CREDENTIAL_STORE=file` or
-`KNEEL_MORTALS_CREDENTIAL_STORE=keychain`, and the fallback file location
-with `KNEEL_MORTALS_CREDENTIALS_FILE=/path/to/file`.
+message. Override the store with `CHESS_CREDENTIAL_STORE=file`,
+`CHESS_CREDENTIAL_STORE=keychain`, or `CHESS_CREDENTIAL_STORE=windows`, and
+the fallback file location with `CHESS_CREDENTIALS_FILE=/path/to/file`.
 
 To sign in as a different account, remove the stored entry and start the
 client again:
 
 ```sh
-security delete-generic-password -a kneel-mortals -s kneel-mortals-lichess
+# macOS
+security delete-generic-password -a chess -s chess-lichess
+```
+
+```bat
+rem Windows
+chess --clear-token
+```
+
+```sh
+# Linux and others
+chess --clear-token
 ```
 
 ## Playing
@@ -146,8 +205,8 @@ operation, while `no` declines. The client keeps `/draw`, `/accept`, and
 | --- | --- |
 | `LICHESS_TOKEN` | Use this token instead of the saved one. It is never written to disk. |
 | `LICHESS_USERNAME` | Pin the account the token must belong to. |
-| `KNEEL_MORTALS_CREDENTIAL_STORE` | `keychain` or `file` to force a credential store. |
-| `KNEEL_MORTALS_CREDENTIALS_FILE` | Path of the fallback credentials file. |
+| `CHESS_CREDENTIAL_STORE` | `keychain`, `windows`, or `file` to force a credential store. |
+| `CHESS_CREDENTIALS_FILE` | Path of the fallback credentials file. |
 
 A local `.env` file in the project directory is also read (see
 `.env.example`). It is ignored by Git and never committed.
@@ -155,24 +214,26 @@ A local `.env` file in the project directory is also read (see
 ## Architecture
 
 ```text
-main.py            Async application orchestration, setup, menu, commands
-config.py          Username, clock validation, and local dotenv handling
-credentials.py     Keychain and private-file credential stores
-lichess_api.py     Official API client, NDJSON parsing, errors, 429 handling
-matchmaking.py     Global event stream plus one long-lived random seek
-challenges.py      Direct challenges, acceptance, and cancellation
-game.py            SAN/UCI parser, authoritative state, clocks, game session
-terminal_ui.py     Plain-text rendering and non-blocking terminal line input
-tests/             Mocked unit and integration-style component tests
+chess_client/
+  main.py           Async application orchestration, setup, menu, commands
+  config.py         Username, clock validation, and local dotenv handling
+  credentials.py    Keychain, Credential Manager, and private-file stores
+  lichess_api.py    Official API client, NDJSON parsing, errors, 429 handling
+  matchmaking.py    Global event stream plus one long-lived random seek
+  challenges.py     Direct challenges, acceptance, and cancellation
+  game.py           SAN/UCI parser, authoritative state, clocks, game session
+  terminal_ui.py    Plain-text rendering and non-blocking terminal line input
+tests/              Mocked unit and integration-style component tests
+run.py              Cross-platform bootstrapper used by run and run.cmd
 ```
 
 The runtime flow is:
 
 ```text
-terminal input ──> main.py ──> game.py ──> lichess_api.py ──> Lichess
-      ^                               │
-      │                               v
-      └──────── terminal_ui.py <── game state / clocks / events
+terminal input --> main.py --> game.py --> lichess_api.py --> Lichess
+      ^                               |
+      |                               v
+      +------- terminal_ui.py <-- game state / clocks / events
 ```
 
 - `asyncio` keeps API streams and input handling concurrent. Clock values are
@@ -187,6 +248,14 @@ terminal input ──> main.py ──> game.py ──> lichess_api.py ──> Li
   duplicates and catches moves missed during the outage.
 - Clock values are anchored to the latest server update and the active clock is
   interpolated locally until the next event.
+
+### Terminal input on each platform
+
+| Platform | Method |
+| --- | --- |
+| macOS and Linux | File-descriptor readiness callbacks, so typed characters arrive immediately |
+| Windows | The console is polled, because Windows has no equivalent readiness callback for a console handle |
+| Any platform, piped input | A background reader thread reads whole lines |
 
 ## Official API verification
 
@@ -300,6 +369,7 @@ The mocked test suite covers:
 - Matchmaking and challenge duplicate-request prevention
 - Challenge acceptance, decline, cancellation, and event handling
 - Credential storage, resolution order, and token secrecy
+- The command line interface and the platform credential-store selection
 
 External HTTP responses are mocked. No live Lichess game is started by the test
 suite.
@@ -309,6 +379,8 @@ suite.
 - The token is read with echo disabled and is never written to the repository.
 - On macOS the token is stored in the login Keychain; the value is passed to
   `security` through standard input, so it never appears in the process list.
+- On Windows the token is stored in Credential Manager, encrypted with DPAPI and
+  tied to the current user account.
 - The fallback credential file is created with owner-only permissions.
 - Error messages and the client representation never contain the token.
 - The client only talks to `https://lichess.org`.

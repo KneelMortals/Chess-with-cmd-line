@@ -3,7 +3,7 @@
 import chess
 import pytest
 
-from game import InvalidMoveError, MoveParser
+from chess_client.game import InvalidMoveError, MoveParser
 
 
 def test_parse_san_pawn_and_knight_moves() -> None:

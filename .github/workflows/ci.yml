@@ -11,31 +11,54 @@ permissions:
 
 jobs:
   test:
-    name: Test and type check
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
           cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            pyproject.toml
+
+      - name: Create the virtual environment
+        run: |
+          python -m venv venv
+          if [ -x "venv/Scripts/python.exe" ]; then
+            echo "PY=venv/Scripts/python.exe" >> "$GITHUB_ENV"
+          else
+            echo "PY=venv/bin/python" >> "$GITHUB_ENV"
+          fi
 
       - name: Install dependencies
         run: |
-          python -m venv venv
-          venv/bin/python -m pip install --upgrade pip
-          venv/bin/python -m pip install -r requirements-dev.txt
+          "$PY" -m pip install --upgrade pip
+          "$PY" -m pip install -r requirements-dev.txt
 
       - name: Run the test suite
-        run: venv/bin/python -m pytest -q
+        run: "$PY" -m pytest -q
 
       - name: Lint
         run: |
-          venv/bin/python -m ruff check .
-          venv/bin/python -m ruff format --check .
+          "$PY" -m ruff check .
+          "$PY" -m ruff format --check .
 
       - name: Type check
         run: |
-          venv/bin/python -m pyright --project pyrightconfig.json
-          venv/bin/python -m pyright --project pyrightconfig.strict.json
+          "$PY" -m pyright --project pyrightconfig.json
+          "$PY" -m pyright --project pyrightconfig.strict.json
+
+      - name: Check the command line entry point
+        run: "$PY" -m chess_client --version

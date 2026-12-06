@@ -1,14 +1,17 @@
 """Secure local storage for the Lichess personal access token.
 
 The token is never written to the repository, printed, logged, or included in
-error messages. On macOS it is stored in the login Keychain through the
-official `security` command line tool. On every other platform it is stored in
-a private file inside the user configuration directory.
+error messages. Each platform keeps it in its own native secret store:
+
+- macOS: the login Keychain, through the official `security` command.
+- Windows: Credential Manager, through the official `CredReadW`, `CredWriteW`,
+  and `CredDeleteW` functions.
+- Everything else: a private file inside the user configuration directory.
 
 Resolution order:
 
 1. `LICHESS_TOKEN` from the process environment (never persisted).
-2. The saved credential store (Keychain or private file).
+2. The saved credential store (Keychain, Credential Manager, or private file).
 3. Nothing, which triggers the first-run setup prompt.
 """
 
@@ -22,21 +25,27 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from config import (
+from .config import (
     DEFAULT_USERNAME,
     load_env_file,
     save_credentials,
 )
 
-KEYCHAIN_SERVICE = "kneel-mortals-lichess"
-KEYCHAIN_ACCOUNT = "kneel-mortals"
+KEYCHAIN_SERVICE = "chess-lichess"
+KEYCHAIN_ACCOUNT = "chess"
 SECURITY_BINARY = "/usr/bin/security"
 
-CREDENTIALS_FILE_ENV = "KNEEL_MORTALS_CREDENTIALS_FILE"
-CREDENTIAL_STORE_ENV = "KNEEL_MORTALS_CREDENTIAL_STORE"
+# Windows Credential Manager uses a target name of its own.
+WINDOWS_CREDENTIAL_TARGET = "Chess:LichessToken"
+
+CREDENTIALS_FILE_ENV = "CHESS_CREDENTIALS_FILE"
+CREDENTIAL_STORE_ENV = "CHESS_CREDENTIAL_STORE"
 
 # macOS returns this exit code when a keychain item does not exist.
 _KEYCHAIN_NOT_FOUND = 44
+
+# Windows returns this error code when a credential does not exist.
+_ERROR_NOT_FOUND = 1168
 
 
 class CredentialError(RuntimeError):
@@ -187,6 +196,144 @@ class MacOSKeychainStore(CredentialStore):
             )
 
 
+class WindowsCredentialStore(CredentialStore):
+    """Store credentials in Windows Credential Manager.
+
+    The official `CredReadW`, `CredWriteW`, and `CredDeleteW` functions are
+    called through ctypes, so no extra dependency is required. Windows encrypts
+    the stored blob with DPAPI, which ties it to the current user account.
+    """
+
+    name = "Windows Credential Manager"
+
+    def __init__(self, target: str = WINDOWS_CREDENTIAL_TARGET) -> None:
+        self._target = target
+
+    @staticmethod
+    def _library() -> Any:
+        """Return the advapi32 library, or raise a readable error."""
+
+        try:
+            import ctypes
+            from ctypes import wintypes
+        except ImportError as exc:  # pragma: no cover - Windows only
+            raise CredentialError(
+                "The Windows credential libraries are not available."
+            ) from exc
+
+        # `ctypes.WinDLL` only exists on Windows, so it is looked up by name.
+        win_dll = getattr(ctypes, "WinDLL", None)
+        if win_dll is None:  # pragma: no cover - Windows only
+            raise CredentialError(
+                "Windows Credential Manager is only available on Windows."
+            )
+
+        class CredentialAttribute(ctypes.Structure):
+            _fields_ = [
+                ("Keyword", wintypes.LPWSTR),
+                ("Flags", wintypes.DWORD),
+                ("ValueSize", wintypes.DWORD),
+                ("Value", ctypes.POINTER(ctypes.c_ubyte)),
+            ]
+
+        class Credential(ctypes.Structure):
+            _fields_ = [
+                ("Flags", wintypes.DWORD),
+                ("Type", wintypes.DWORD),
+                ("TargetName", wintypes.LPWSTR),
+                ("Comment", wintypes.LPWSTR),
+                ("LastWritten", wintypes.FILETIME),
+                ("CredentialBlobSize", wintypes.DWORD),
+                ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                ("Persist", wintypes.DWORD),
+                ("AttributeCount", wintypes.DWORD),
+                ("Attributes", ctypes.POINTER(CredentialAttribute)),
+                ("TargetAlias", wintypes.LPWSTR),
+                ("UserName", wintypes.LPWSTR),
+            ]
+
+        try:
+            library: Any = win_dll("Advapi32.dll", use_last_error=True)
+        except OSError as exc:  # pragma: no cover - Windows only
+            raise CredentialError(
+                "Could not open the Windows credential library."
+            ) from exc
+
+        library.CredReadW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.POINTER(ctypes.POINTER(Credential)),
+        ]
+        library.CredReadW.restype = wintypes.BOOL
+        library.CredWriteW.argtypes = [
+            ctypes.POINTER(Credential),
+            wintypes.DWORD,
+        ]
+        library.CredWriteW.restype = wintypes.BOOL
+        library.CredDeleteW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+        ]
+        library.CredDeleteW.restype = wintypes.BOOL
+        library.CredFree.argtypes = [ctypes.c_void_p]
+        library.CredFree.restype = None
+        return library, Credential, ctypes, wintypes
+
+    def load(self) -> Credentials | None:
+        library, credential_type, ctypes, _ = self._library()
+        pointer = ctypes.POINTER(credential_type)()
+        if not library.CredReadW(self._target, 1, 0, ctypes.byref(pointer)):
+            error = ctypes.get_last_error()
+            if error == _ERROR_NOT_FOUND:
+                return None
+            raise CredentialError(
+                "Could not read the Lichess token from Windows Credential Manager."
+            )
+        try:
+            credential = pointer.contents
+            blob = credential.CredentialBlob
+            size = credential.CredentialBlobSize
+            raw = bytes(bytearray(blob[index] for index in range(size)))
+            username = credential.UserName or DEFAULT_USERNAME
+        finally:
+            library.CredFree(pointer)
+
+        # The blob is stored as UTF-16LE, so it is decoded by length.
+        text = raw.decode("utf-16-le", errors="replace").rstrip("\x00")
+        token = text.strip()
+        if not token:
+            return None
+        return Credentials(username=username, token=token)
+
+    def save(self, credentials: Credentials) -> None:
+        library, credential_type, ctypes, _ = self._library()
+        payload = credentials.token.encode("utf-16-le")
+        blob = ctypes.create_string_buffer(payload, len(payload))
+        credential = credential_type()
+        credential.Type = 1  # CRED_TYPE_GENERIC
+        credential.TargetName = self._target
+        credential.CredentialBlobSize = len(payload)
+        credential.CredentialBlob = ctypes.cast(blob, ctypes.POINTER(ctypes.c_ubyte))
+        credential.Persist = 2  # CRED_PERSIST_LOCAL_MACHINE
+        credential.UserName = credentials.username
+        if not library.CredWriteW(ctypes.byref(credential), 0):
+            raise CredentialError(
+                "Could not save the Lichess token to Windows Credential Manager."
+            )
+
+    def clear(self) -> None:
+        library, _, ctypes, _ = self._library()
+        if not library.CredDeleteW(self._target, 1, 0):
+            error = ctypes.get_last_error()
+            if error != _ERROR_NOT_FOUND:
+                raise CredentialError(
+                    "Could not remove the Lichess token from Windows Credential "
+                    "Manager."
+                )
+
+
 class FileCredentialStore(CredentialStore):
     """Store credentials in a private file with owner-only permissions."""
 
@@ -223,7 +370,7 @@ def default_credentials_file() -> Path:
         return Path(override).expanduser()
     base = os.environ.get("XDG_CONFIG_HOME", "").strip()
     root = Path(base).expanduser() if base else Path.home() / ".config"
-    return root / "kneel-mortals" / "credentials.env"
+    return root / "chess" / "credentials.env"
 
 
 def default_store() -> CredentialStore:
@@ -234,8 +381,12 @@ def default_store() -> CredentialStore:
         return FileCredentialStore()
     if requested == "keychain":
         return MacOSKeychainStore()
+    if requested == "windows":
+        return WindowsCredentialStore()
     if sys.platform == "darwin" and Path(SECURITY_BINARY).exists():
         return MacOSKeychainStore()
+    if sys.platform == "win32":
+        return WindowsCredentialStore()
     return FileCredentialStore()
 
 

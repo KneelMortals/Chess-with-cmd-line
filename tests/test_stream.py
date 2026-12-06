@@ -9,7 +9,7 @@ from typing import Any, Self, cast
 import aiohttp
 import pytest
 
-from lichess_api import LichessClient, ResourceNotFoundError
+from chess_client.lichess_api import LichessClient, ResourceNotFoundError
 
 
 class StreamContent:

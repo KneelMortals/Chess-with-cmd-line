@@ -11,15 +11,20 @@ from typing import Any
 
 import chess
 
-from config import EXPECTED_USERNAME
-from game import GameState
+from .config import EXPECTED_USERNAME
+from .game import GameState
+
+# How often the Windows console is checked for new characters.
+_POLL_INTERVAL_SECONDS = 0.03
 
 
 class TerminalInput:
     """Read complete lines without blocking the asyncio event loop.
 
-    macOS terminals support file-descriptor readiness callbacks, so input can
-    arrive while API streams and clock interpolation continue to run.
+    Unix terminals support file-descriptor readiness callbacks, so input can
+    arrive while API streams and clock interpolation continue to run. A
+    Windows console offers no equivalent callback, so it is polled instead.
+    Every other configuration reads whole lines on a background thread.
     """
 
     def __init__(self) -> None:
@@ -27,22 +32,85 @@ class TerminalInput:
         self._buffer = bytearray()
         self._fd: int | None = None
         self._old_blocking: bool | None = None
-        self._reader_installed = False
-        self._fallback = False
+        self._mode = "unstarted"
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._interrupt = False
+        self._console_task: asyncio.Task[None] | None = None
+        self._msvcrt: Any = None
+
+    # -- lifecycle ---------------------------------------------------
 
     def start(self) -> None:
-        if self._reader_installed or self._fallback:
+        """Begin reading input with the best method this platform offers."""
+
+        if self._mode != "unstarted":
             return
         try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._loop = None
+
+        if self._start_fd_reader():
+            self._mode = "fd"
+            return
+        if self._loop is not None and self._start_console_reader():
+            self._mode = "console"
+            self._console_task = asyncio.create_task(
+                self._console_loop(),
+                name="terminal-input",
+            )
+            return
+        if self._loop is not None and self._start_thread_reader():
+            self._mode = "thread"
+            return
+        self._mode = "none"
+
+    def close(self) -> None:
+        """Stop reading input and release the terminal."""
+
+        self._stop.set()
+        if self._console_task is not None and not self._console_task.done():
+            self._console_task.cancel()
+        if self._mode == "fd" and self._fd is not None:
+            with contextlib.suppress(RuntimeError, OSError):
+                asyncio.get_running_loop().remove_reader(self._fd)
+        self._mode = "closed"
+        self._restore_fd()
+
+    async def next_line(self) -> str | None:
+        """Wait for the next line of input, or None once input ends."""
+
+        if self._mode == "unstarted":
+            self.start()
+        line = await self._queue.get()
+        if self._interrupt:
+            self._interrupt = False
+            raise KeyboardInterrupt
+        return line
+
+    # -- Unix file-descriptor reader ---------------------------------
+
+    def _start_fd_reader(self) -> bool:
+        """Use readiness callbacks, which Unix terminals provide."""
+
+        try:
             fd = sys.stdin.fileno()
-            self._old_blocking = os.get_blocking(fd)
+            old_blocking = os.get_blocking(fd)
             os.set_blocking(fd, False)
-            asyncio.get_running_loop().add_reader(fd, self._read_ready)
-            self._fd = fd
-            self._reader_installed = True
         except (AttributeError, OSError, NotImplementedError, ValueError):
             self._restore_fd()
-            self._fallback = True
+            return False
+
+        self._fd = fd
+        self._old_blocking = old_blocking
+        try:
+            asyncio.get_running_loop().add_reader(fd, self._read_ready)
+        except (AttributeError, NotImplementedError, RuntimeError, ValueError):
+            self._restore_fd()
+            return False
+        return True
 
     def _restore_fd(self) -> None:
         if self._fd is not None and self._old_blocking is not None:
@@ -75,22 +143,88 @@ class TerminalInput:
             line = raw.rstrip(b"\r").decode("utf-8", errors="replace")
             self._queue.put_nowait(line)
 
-    async def next_line(self) -> str | None:
-        if not self._reader_installed and not self._fallback:
-            self.start()
-        if self._fallback:
-            line = await asyncio.to_thread(sys.stdin.readline)
-            if line == "":
-                return None
-            return line.rstrip("\r\n")
-        return await self._queue.get()
+    # -- Windows console reader --------------------------------------
 
-    def close(self) -> None:
-        if self._reader_installed and self._fd is not None:
-            with contextlib.suppress(RuntimeError, OSError):
-                asyncio.get_running_loop().remove_reader(self._fd)
-        self._reader_installed = False
-        self._restore_fd()
+    def _start_console_reader(self) -> bool:
+        """Poll the Windows console, which has no readiness callback."""
+
+        if os.name != "nt":
+            return False
+        try:
+            import msvcrt
+        except ImportError:
+            return False
+        if not sys.stdin.isatty():
+            return False
+        self._msvcrt = msvcrt
+        return True
+
+    async def _console_loop(self) -> None:
+        """Turn console characters into complete lines."""
+
+        msvcrt = self._msvcrt
+        characters: list[str] = []
+        while True:
+            if not msvcrt.kbhit():
+                await asyncio.sleep(_POLL_INTERVAL_SECONDS)
+                continue
+
+            character = msvcrt.getwch()
+            if character in ("\x00", "\xe0"):
+                # A function or arrow key: two characters, both discarded.
+                with contextlib.suppress(EOFError, OSError):
+                    msvcrt.getwch()
+                continue
+            if character == "\x03":
+                self._interrupt = True
+                self._queue.put_nowait("")
+                return
+            if character == "\x08":
+                if characters:
+                    characters.pop()
+                continue
+            if character in ("\r", "\n"):
+                self._queue.put_nowait("".join(characters))
+                characters.clear()
+                continue
+            characters.append(character)
+
+    # -- background thread reader ------------------------------------
+
+    def _start_thread_reader(self) -> bool:
+        """Read whole lines on a background thread."""
+
+        self._stop.clear()
+        thread = threading.Thread(
+            target=self._thread_reader,
+            name="terminal-input",
+            daemon=True,
+        )
+        self._thread = thread
+        thread.start()
+        return True
+
+    def _thread_reader(self) -> None:
+        while not self._stop.is_set():
+            try:
+                line = sys.stdin.readline()
+            except (OSError, ValueError):
+                line = ""
+            if line == "":
+                # Standard input reached end of file.
+                if not self._stop.is_set():
+                    self._submit(None)
+                return
+            self._submit(line.rstrip("\r\n"))
+
+    def _submit(self, value: str | None) -> None:
+        """Hand a line to the event loop from the reader thread."""
+
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(self._queue.put_nowait, value)
 
 
 class TerminalUI:
@@ -110,10 +244,12 @@ class TerminalUI:
                 self._prompt_text = ""
             print(text, end=end, flush=True)
 
-    def prompt(self, text: str = "kneel> ") -> None:
+    def prompt(self, text: str = "chess> ") -> None:
         with self._lock:
             if self._prompt_pending and sys.stdout.isatty():
-                sys.stdout.write("\r\033[2K")
+                # Erase the previous prompt without ANSI escapes, so the
+                # output looks the same in every terminal.
+                sys.stdout.write("\r" + " " * len(self._prompt_text) + "\r")
             elif self._prompt_pending:
                 print()
             sys.stdout.write(text)
@@ -121,7 +257,7 @@ class TerminalUI:
             self._prompt_pending = True
             self._prompt_text = text
 
-    def ensure_prompt(self, text: str = "kneel> ") -> None:
+    def ensure_prompt(self, text: str = "chess> ") -> None:
         with self._lock:
             if self._prompt_pending:
                 return
@@ -132,7 +268,7 @@ class TerminalUI:
 
     def banner(self) -> None:
         self._write("=========================================")
-        self._write("          KNEEL MORTALS CHESS")
+        self._write("               CHESS")
         self._write("=========================================")
 
     def account_connected(self, username: str = EXPECTED_USERNAME) -> None:

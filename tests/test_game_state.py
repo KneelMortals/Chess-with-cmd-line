@@ -8,10 +8,14 @@ from typing import Any
 import chess
 import pytest
 
-from game import DuplicateMoveError, GameSession, GameState, StateChange
-from lichess_api import BadRequestError, NoticeCallback, ResourceNotFoundError
-from main import GameUIHandler
-from terminal_ui import TerminalUI
+from chess_client.game import DuplicateMoveError, GameSession, GameState, StateChange
+from chess_client.lichess_api import (
+    BadRequestError,
+    NoticeCallback,
+    ResourceNotFoundError,
+)
+from chess_client.main import GameUIHandler
+from chess_client.terminal_ui import TerminalUI
 
 
 def full_event(

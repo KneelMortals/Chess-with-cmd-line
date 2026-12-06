@@ -16,9 +16,9 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
-from config import MAX_CHALLENGE_INCREMENT_SECONDS, MatchmakingConfig
-from lichess_api import ChallengeClient, LichessAPIError, ResourceNotFoundError
-from matchmaking import AcceptedGame, parse_accepted_game
+from .config import MAX_CHALLENGE_INCREMENT_SECONDS, MatchmakingConfig
+from .lichess_api import ChallengeClient, LichessAPIError, ResourceNotFoundError
+from .matchmaking import AcceptedGame, parse_accepted_game
 
 NoticeCallback = Callable[[str], Awaitable[None] | None]
 
