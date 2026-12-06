@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import aiohttp
 import pytest
 
 from challenges import ChallengeError, ChallengeManager
 from config import MatchmakingConfig
+from lichess_api import ConnectCallback, NoticeCallback
 
 CONFIG = MatchmakingConfig(
     category="rapid",
@@ -37,19 +41,33 @@ class FakeChallengeAPI:
         self.created: list[tuple[str, dict[str, Any]]] = []
         self.cancelled: list[str] = []
 
-    async def stream_events(self, *, on_connect=None, on_reconnect=None):
+    async def stream_events(
+        self,
+        *,
+        on_connect: ConnectCallback | None = None,
+        on_reconnect: NoticeCallback | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
         if on_connect is not None:
-            await on_connect()
+            result = on_connect()
+            if inspect.isawaitable(result):
+                await result
         for event in self.event_stream_events:
             yield event
         await asyncio.Future()
 
     @asynccontextmanager
-    async def create_challenge(self, username: str, **kwargs):
+    async def create_challenge(
+        self,
+        username: str,
+        **kwargs: Any,
+    ) -> AsyncGenerator[FakeResponse, None]:
         self.created.append((username, kwargs))
         yield FakeResponse()
 
-    async def iter_ndjson(self, response):
+    async def iter_ndjson(
+        self,
+        response: aiohttp.ClientResponse,
+    ) -> AsyncIterator[dict[str, Any]]:
         for event in self.challenge_events:
             yield event
 

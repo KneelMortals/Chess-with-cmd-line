@@ -267,7 +267,18 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ruff check .
 ruff format --check .
+pyright
 ```
+
+The repository ships two Pyright configurations:
+
+| File | Mode | Used by |
+| --- | --- | --- |
+| `pyrightconfig.json` | `standard` | VS Code / Pylance and the default `pyright` run |
+| `pyrightconfig.strict.json` | `strict` | The stricter CI check (`pyright --project pyrightconfig.strict.json`) |
+
+Both point Pyright at the repository's `venv`, so the editor checks the same
+packages the client actually runs against.
 
 The mocked test suite covers:
 

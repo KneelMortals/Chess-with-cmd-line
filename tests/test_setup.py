@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from typing import Self
 
 import pytest
@@ -87,10 +88,49 @@ def _client_factory(
     return factory
 
 
+def _ask_returning(values: Iterator[str]) -> Callable[[str, str], str | None]:
+    """Answer every setup prompt with the next value of the iterator."""
+
+    def ask(label: str, default: str) -> str | None:
+        return next(values)
+
+    return ask
+
+
+def _ask_fixed(value: str) -> Callable[[str, str], str | None]:
+    """Answer every setup prompt with the same value."""
+
+    def ask(label: str, default: str) -> str | None:
+        return value
+
+    return ask
+
+
+def _token_returning(values: Iterator[str]) -> Callable[[], str | None]:
+    """Return the next token of the iterator for every hidden prompt."""
+
+    def read() -> str | None:
+        return next(values)
+
+    return read
+
+
+def _token_fixed(value: str) -> Callable[[], str | None]:
+    """Return the same token for every hidden prompt."""
+
+    def read() -> str | None:
+        return value
+
+    return read
+
+
 @pytest.mark.asyncio
-async def test_setup_verifies_and_saves_the_token(monkeypatch, capsys) -> None:
-    monkeypatch.setattr(main, "_ask_setup_value", lambda label, default: USERNAME)
-    monkeypatch.setattr(main, "_read_hidden_token", lambda: TOKEN)
+async def test_setup_verifies_and_saves_the_token(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(main, "_ask_setup_value", _ask_fixed(USERNAME))
+    monkeypatch.setattr(main, "_read_hidden_token", _token_fixed(TOKEN))
     store = FakeStore()
     ui = TerminalUI()
 
@@ -107,10 +147,12 @@ async def test_setup_verifies_and_saves_the_token(monkeypatch, capsys) -> None:
 
 
 @pytest.mark.asyncio
-async def test_setup_retries_after_an_invalid_token(monkeypatch) -> None:
+async def test_setup_retries_after_an_invalid_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     tokens = iter(["wrong-token", TOKEN])
-    monkeypatch.setattr(main, "_ask_setup_value", lambda label, default: USERNAME)
-    monkeypatch.setattr(main, "_read_hidden_token", lambda: next(tokens))
+    monkeypatch.setattr(main, "_ask_setup_value", _ask_fixed(USERNAME))
+    monkeypatch.setattr(main, "_read_hidden_token", _token_returning(tokens))
     store = FakeStore()
     ui = TerminalUI()
 
@@ -128,15 +170,13 @@ async def test_setup_retries_after_an_invalid_token(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_setup_retries_after_an_account_mismatch(monkeypatch) -> None:
+async def test_setup_retries_after_an_account_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     usernames = iter(["someone_else", USERNAME])
     tokens = iter([TOKEN, TOKEN])
-    monkeypatch.setattr(
-        main,
-        "_ask_setup_value",
-        lambda label, default: next(usernames),
-    )
-    monkeypatch.setattr(main, "_read_hidden_token", lambda: next(tokens))
+    monkeypatch.setattr(main, "_ask_setup_value", _ask_returning(usernames))
+    monkeypatch.setattr(main, "_read_hidden_token", _token_returning(tokens))
     store = FakeStore()
     ui = TerminalUI()
 
@@ -152,14 +192,15 @@ async def test_setup_retries_after_an_account_mismatch(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_setup_keeps_the_token_in_memory_when_saving_fails(
-    monkeypatch, capsys
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     class FailingStore(FakeStore):
         def save(self, credentials: Credentials) -> None:
             raise main.CredentialError("the store is read only")
 
-    monkeypatch.setattr(main, "_ask_setup_value", lambda label, default: USERNAME)
-    monkeypatch.setattr(main, "_read_hidden_token", lambda: TOKEN)
+    monkeypatch.setattr(main, "_ask_setup_value", _ask_fixed(USERNAME))
+    monkeypatch.setattr(main, "_read_hidden_token", _token_fixed(TOKEN))
     ui = TerminalUI()
 
     credentials = await main.first_run_setup(

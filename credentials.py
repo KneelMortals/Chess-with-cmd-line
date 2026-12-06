@@ -20,6 +20,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 from config import (
     DEFAULT_USERNAME,
@@ -118,11 +119,12 @@ class MacOSKeychainStore(CredentialStore):
         if not text:
             return None
         try:
-            data = json.loads(text)
+            decoded = json.loads(text)
         except json.JSONDecodeError:
             return None
-        if not isinstance(data, dict):
+        if not isinstance(decoded, dict):
             return None
+        data = cast("dict[str, Any]", decoded)
         token = data.get("token")
         username = data.get("username")
         if not isinstance(token, str) or not token.strip():

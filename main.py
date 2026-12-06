@@ -36,6 +36,7 @@ from game import (
     StateChange,
 )
 from lichess_api import (
+    AccountClient,
     AccountMismatchError,
     AuthenticationError,
     BadRequestError,
@@ -684,7 +685,7 @@ def _read_hidden_token() -> str | None:
 
 
 async def _verify_account(
-    api: LichessClient,
+    api: AccountClient,
     expected_username: str | None,
 ) -> str:
     """Verify the token and return the authenticated username."""
@@ -703,7 +704,7 @@ async def first_run_setup(
     ui: TerminalUI,
     store: CredentialStore,
     *,
-    client_factory: Callable[[str], LichessClient] = LichessClient,
+    client_factory: Callable[[str], AccountClient] = LichessClient,
 ) -> Credentials:
     """Ask for a Lichess token once, verify it, and store it securely."""
 

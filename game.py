@@ -6,11 +6,11 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import chess
 
-from lichess_api import BadRequestError, LichessClient, ResourceNotFoundError
+from lichess_api import BadRequestError, GameClient, ResourceNotFoundError
 
 
 class InvalidMoveError(ValueError):
@@ -230,7 +230,7 @@ class GameState:
 
     def _apply_snapshot(
         self, snapshot: dict[str, Any]
-    ) -> tuple[list[MoveRecord], bool]:
+    ) -> tuple[tuple[MoveRecord, ...], bool]:
         moves_text = snapshot.get("moves", "")
         if not isinstance(moves_text, str):
             raise GameStateError("Lichess supplied invalid move history.")
@@ -350,8 +350,8 @@ class GameState:
             raise GameStateError("gameFull did not include a valid initial FEN.")
         initial_board, normalized_fen = self._initial_board(initial_fen)
 
-        white = event.get("white") or {}
-        black = event.get("black") or {}
+        white = cast("dict[str, Any]", event.get("white") or {})
+        black = cast("dict[str, Any]", event.get("black") or {})
         white_id = white.get("id")
         black_id = black.get("id")
         if not isinstance(white_id, str) or not isinstance(black_id, str):
@@ -374,13 +374,13 @@ class GameState:
         )
         rating = opponent.get("rating")
         self.opponent_rating = int(rating) if isinstance(rating, (int, float)) else None
-        variant = event.get("variant") or {}
+        variant = cast("dict[str, Any]", event.get("variant") or {})
         self.variant = str(variant.get("key") or "standard")
-        perf = event.get("perf") or {}
+        perf = cast("dict[str, Any]", event.get("perf") or {})
         self.perf = str(perf.get("name") or event.get("speed") or "Unknown")
         self.rated = bool(event.get("rated", False))
 
-        clock = event.get("clock") or {}
+        clock = cast("dict[str, Any]", event.get("clock") or {})
         try:
             self.clock_initial_ms = int(clock.get("initial", 0))
             self.clock_increment_ms = int(clock.get("increment", 0))
@@ -389,7 +389,7 @@ class GameState:
                 "gameFull did not include valid clock values."
             ) from exc
 
-        state = event.get("state")
+        state = cast("dict[str, Any] | None", event.get("state"))
         if not isinstance(state, dict):
             raise GameStateError("gameFull did not include a game state.")
         self._read_clock(state)
@@ -445,7 +445,7 @@ class GameSession:
 
     def __init__(
         self,
-        api: LichessClient,
+        api: GameClient,
         game_id: str,
         account_username: str,
         *,

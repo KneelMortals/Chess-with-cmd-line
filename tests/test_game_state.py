@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from typing import Any
+
 import chess
 import pytest
 
-from game import DuplicateMoveError, GameSession, GameState
-from lichess_api import BadRequestError, ResourceNotFoundError
+from game import DuplicateMoveError, GameSession, GameState, StateChange
+from lichess_api import BadRequestError, NoticeCallback, ResourceNotFoundError
 from main import GameUIHandler
 from terminal_ui import TerminalUI
 
@@ -19,7 +22,7 @@ def full_event(
     winner: str | None = None,
     wtime: int = 60_000,
     btime: int = 60_000,
-) -> dict:
+) -> dict[str, Any]:
     state = {
         "type": "gameState",
         "moves": moves,
@@ -56,6 +59,15 @@ class FakeGameAPI:
         self.posted.append(move_uci)
         if self.reject:
             raise BadRequestError("Not a legal move")
+
+    async def stream_game(
+        self,
+        game_id: str,
+        *,
+        on_reconnect: NoticeCallback | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        if False:
+            yield {}
 
 
 def test_move_history_synchronizes_without_duplicates() -> None:
@@ -219,35 +231,51 @@ def test_draw_offer_resignation_and_draw_results_are_detected() -> None:
 
 
 class FakeStreamingAPI:
-    def __init__(self, events: list[dict]) -> None:
+    def __init__(self, events: list[dict[str, Any]]) -> None:
         self.events = events
 
-    async def stream_game(self, game_id: str, *, on_reconnect=None):
+    async def stream_game(
+        self,
+        game_id: str,
+        *,
+        on_reconnect: NoticeCallback | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
         for event in self.events:
             yield event
+
+    async def post_move(self, game_id: str, move_uci: str) -> None:
+        raise NotImplementedError
 
 
 class FakeLateGameAPI:
     """Answer the first stream attempt with 404, like a fresh challenge."""
 
-    def __init__(self, events: list[dict]) -> None:
+    def __init__(self, events: list[dict[str, Any]]) -> None:
         self.events = events
         self.attempts = 0
 
-    async def stream_game(self, game_id: str, *, on_reconnect=None):
+    async def stream_game(
+        self,
+        game_id: str,
+        *,
+        on_reconnect: NoticeCallback | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
         self.attempts += 1
         if self.attempts == 1:
             raise ResourceNotFoundError("Lichess returned HTTP 404")
         for event in self.events:
             yield event
 
+    async def post_move(self, game_id: str, move_uci: str) -> None:
+        raise NotImplementedError
+
 
 @pytest.mark.asyncio
 async def test_game_session_waits_for_a_game_that_is_not_reachable_yet() -> None:
     api = FakeLateGameAPI([full_event()])
-    updates: list[dict] = []
+    updates: list[dict[str, Any]] = []
 
-    async def on_update(event: dict, change: object) -> None:
+    async def on_update(event: dict[str, Any], change: StateChange) -> None:
         updates.append(event)
 
     delays: list[float] = []
@@ -276,7 +304,7 @@ async def test_terminal_prints_clocks_with_moves_not_periodically(
 ) -> None:
     api = FakeStreamingAPI([])
 
-    async def on_update(event: dict, change: object) -> None:
+    async def on_update(event: dict[str, Any], change: StateChange) -> None:
         return None
 
     session = GameSession(api, "abcd1234", "kneel_mortals", on_update=on_update)
@@ -309,7 +337,7 @@ async def test_terminal_prints_clocks_with_moves_not_periodically(
 
 @pytest.mark.asyncio
 async def test_game_session_applies_live_stream_events() -> None:
-    events = [
+    events: list[dict[str, Any]] = [
         full_event(),
         {
             "type": "gameState",
@@ -323,9 +351,9 @@ async def test_game_session_applies_live_stream_events() -> None:
         },
     ]
     api = FakeStreamingAPI(events)
-    updates: list[tuple[dict, object]] = []
+    updates: list[tuple[dict[str, Any], StateChange]] = []
 
-    async def on_update(event: dict, change: object) -> None:
+    async def on_update(event: dict[str, Any], change: StateChange) -> None:
         updates.append((event, change))
 
     session = GameSession(api, "abcd1234", "kneel_mortals", on_update=on_update)
@@ -343,9 +371,9 @@ async def test_game_session_applies_live_stream_events() -> None:
 @pytest.mark.asyncio
 async def test_duplicate_submission_is_prevented_while_pending() -> None:
     api = FakeGameAPI()
-    state_events: list = []
+    state_events: list[tuple[dict[str, Any], StateChange]] = []
 
-    async def on_update(event: dict, change: object) -> None:
+    async def on_update(event: dict[str, Any], change: StateChange) -> None:
         state_events.append((event, change))
 
     session = GameSession(api, "abcd1234", "kneel_mortals", on_update=on_update)
@@ -361,7 +389,7 @@ async def test_duplicate_submission_is_prevented_while_pending() -> None:
 async def test_rejected_move_clears_pending_state() -> None:
     api = FakeGameAPI(reject=True)
 
-    async def on_update(event: dict, change: object) -> None:
+    async def on_update(event: dict[str, Any], change: StateChange) -> None:
         return None
 
     session = GameSession(api, "abcd1234", "kneel_mortals", on_update=on_update)

@@ -10,9 +10,9 @@ import asyncio
 import inspect
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from typing import Any, Self
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import Any, Protocol, Self, cast
 from urllib.parse import quote
 
 import aiohttp
@@ -62,6 +62,83 @@ class AccountMismatchError(LichessAPIError):
 
 NoticeCallback = Callable[[str], Awaitable[None] | None]
 ConnectCallback = Callable[[], Awaitable[None] | None]
+
+
+def _json_object(value: Any) -> dict[str, Any] | None:
+    """Return a decoded JSON value as an object, or None when it is not one."""
+
+    if not isinstance(value, dict):
+        return None
+    return cast("dict[str, Any]", value)
+
+
+class EventStreamClient(Protocol):
+    """The global event stream that reports paired games and challenges."""
+
+    def stream_events(
+        self,
+        *,
+        on_connect: ConnectCallback | None = None,
+        on_reconnect: NoticeCallback | None = None,
+    ) -> AsyncIterator[dict[str, Any]]: ...
+
+
+class SeekClient(EventStreamClient, Protocol):
+    """The API surface used by the random matchmaking manager."""
+
+    def create_seek(
+        self,
+        *,
+        initial_minutes: int,
+        increment_seconds: int,
+        rated: bool,
+    ) -> AbstractAsyncContextManager[Any]: ...
+
+
+class ChallengeClient(EventStreamClient, Protocol):
+    """The API surface used by the direct challenge manager."""
+
+    def create_challenge(
+        self,
+        username: str,
+        *,
+        initial_minutes: int,
+        increment_seconds: int,
+        rated: bool,
+    ) -> AbstractAsyncContextManager[Any]: ...
+
+    def iter_ndjson(
+        self,
+        response: aiohttp.ClientResponse,
+    ) -> AsyncIterator[dict[str, Any]]: ...
+
+    async def cancel_challenge(self, challenge_id: str) -> None: ...
+
+
+class GameClient(Protocol):
+    """The API surface used by one live game."""
+
+    def stream_game(
+        self,
+        game_id: str,
+        *,
+        on_reconnect: NoticeCallback | None = None,
+    ) -> AsyncIterator[dict[str, Any]]: ...
+
+    async def post_move(self, game_id: str, move_uci: str) -> None: ...
+
+
+class AccountClient(Protocol):
+    """The API surface used to verify the authenticated account."""
+
+    async def __aenter__(self) -> AccountClient: ...
+
+    async def __aexit__(self, *_exc_info: object) -> None: ...
+
+    async def get_account(self) -> dict[str, Any]: ...
+
+    async def verify_account(self, expected_username: str) -> dict[str, Any]: ...
+
 
 _TERMINAL_STATUSES = {
     "aborted",
@@ -187,10 +264,10 @@ class LichessClient:
         message = f"Lichess returned HTTP {response.status}"
         if body:
             try:
-                payload = json.loads(body)
+                payload = _json_object(json.loads(body))
             except json.JSONDecodeError:
                 payload = None
-            if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+            if payload is not None and isinstance(payload.get("error"), str):
                 message = payload["error"]
             elif "<html" in body[:200].casefold():
                 # Some errors answer with an HTML page. Keep it out of the UI.
@@ -241,10 +318,11 @@ class LichessClient:
         if not text:
             return {}
         try:
-            payload = json.loads(text)
+            decoded = json.loads(text)
         except json.JSONDecodeError as exc:
             raise APIProtocolError("Lichess returned invalid JSON.") from exc
-        if not isinstance(payload, dict):
+        payload = _json_object(decoded)
+        if payload is None:
             raise APIProtocolError("Lichess returned an unexpected JSON response.")
         return payload
 
@@ -278,7 +356,7 @@ class LichessClient:
         initial_minutes: int,
         increment_seconds: int,
         rated: bool,
-    ) -> AsyncIterator[aiohttp.ClientResponse]:
+    ) -> AsyncGenerator[aiohttp.ClientResponse, None]:
         """Open a real-time random seek and keep its HTTP connection alive."""
 
         session = self._ensure_session()
@@ -315,7 +393,7 @@ class LichessClient:
         initial_minutes: int,
         increment_seconds: int,
         rated: bool,
-    ) -> AsyncIterator[aiohttp.ClientResponse]:
+    ) -> AsyncGenerator[aiohttp.ClientResponse, None]:
         """Create a kept-alive direct challenge for one Lichess user."""
 
         if not 3 <= initial_minutes <= 180:
@@ -394,30 +472,29 @@ class LichessClient:
         async for chunk in response.content.iter_any():
             if not chunk:
                 continue
-            if isinstance(chunk, bytes):
-                buffer += chunk.decode("utf-8", errors="replace")
-            else:
-                buffer += str(chunk)
+            buffer += chunk.decode("utf-8", errors="replace")
             while "\n" in buffer:
                 line, buffer = buffer.split("\n", 1)
                 stripped = line.strip()
                 if not stripped:
                     continue
                 try:
-                    payload = json.loads(stripped)
+                    decoded = json.loads(stripped)
                 except json.JSONDecodeError as exc:
                     raise APIProtocolError("Lichess sent invalid NDJSON.") from exc
-                if not isinstance(payload, dict):
+                payload = _json_object(decoded)
+                if payload is None:
                     raise APIProtocolError("Lichess sent an invalid NDJSON event.")
                 yield payload
 
         stripped = buffer.strip()
         if stripped:
             try:
-                payload = json.loads(stripped)
+                decoded = json.loads(stripped)
             except json.JSONDecodeError as exc:
                 raise APIProtocolError("Lichess sent invalid NDJSON.") from exc
-            if not isinstance(payload, dict):
+            payload = _json_object(decoded)
+            if payload is None:
                 raise APIProtocolError("Lichess sent an invalid NDJSON event.")
             yield payload
 
@@ -425,8 +502,8 @@ class LichessClient:
     def _event_status(event: dict[str, Any]) -> str | None:
         event_type = event.get("type")
         if event_type == "gameFull":
-            state = event.get("state")
-            if isinstance(state, dict):
+            state = _json_object(event.get("state"))
+            if state is not None:
                 status = state.get("status")
                 return status if isinstance(status, str) else None
         if event_type == "gameState":
@@ -439,7 +516,7 @@ class LichessClient:
         *,
         on_connect: ConnectCallback | None = None,
         on_reconnect: NoticeCallback | None = None,
-    ) -> AsyncIterator[dict[str, Any]]:
+    ) -> AsyncGenerator[dict[str, Any], None]:
         """Stream global Board API events, reconnecting until cancelled."""
 
         session = self._ensure_session()
@@ -482,7 +559,7 @@ class LichessClient:
         game_id: str,
         *,
         on_reconnect: NoticeCallback | None = None,
-    ) -> AsyncIterator[dict[str, Any]]:
+    ) -> AsyncGenerator[dict[str, Any], None]:
         """Stream one game, resynchronizing via gameFull after disconnects."""
 
         session = self._ensure_session()

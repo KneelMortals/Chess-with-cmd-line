@@ -34,10 +34,11 @@ class TerminalInput:
         if self._reader_installed or self._fallback:
             return
         try:
-            self._fd = sys.stdin.fileno()
-            self._old_blocking = os.get_blocking(self._fd)
-            os.set_blocking(self._fd, False)
-            asyncio.get_running_loop().add_reader(self._fd, self._read_ready)
+            fd = sys.stdin.fileno()
+            self._old_blocking = os.get_blocking(fd)
+            os.set_blocking(fd, False)
+            asyncio.get_running_loop().add_reader(fd, self._read_ready)
+            self._fd = fd
             self._reader_installed = True
         except (AttributeError, OSError, NotImplementedError, ValueError):
             self._restore_fd()

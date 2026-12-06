@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from config import MatchmakingConfig
-from lichess_api import LichessClient
+from lichess_api import SeekClient
 
 
 class MatchmakingError(RuntimeError):
@@ -31,7 +31,7 @@ NoticeCallback = Callable[[str], Awaitable[None] | None]
 def parse_accepted_game(event: dict[str, Any]) -> AcceptedGame | None:
     """Convert a Lichess gameStart event into the local accepted-game record."""
 
-    game = event.get("game")
+    game = cast("dict[str, Any] | None", event.get("game"))
     if not isinstance(game, dict):
         return None
     game_id = game.get("gameId") or game.get("id")
@@ -42,7 +42,7 @@ def parse_accepted_game(event: dict[str, Any]) -> AcceptedGame | None:
         # Some event variants omit color; the authoritative gameFull event
         # later determines it from the two player ids.
         color = "unknown"
-    opponent = game.get("opponent") or {}
+    opponent = cast("dict[str, Any]", game.get("opponent") or {})
     opponent_name = str(opponent.get("username") or opponent.get("id") or "Unknown")
     rating = opponent.get("rating")
     opponent_rating = int(rating) if isinstance(rating, (int, float)) else None
@@ -62,7 +62,7 @@ class MatchmakingManager:
 
     def __init__(
         self,
-        api: LichessClient,
+        api: SeekClient,
         *,
         notice: NoticeCallback | None = None,
     ) -> None:

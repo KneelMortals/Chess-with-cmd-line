@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 from config import MAX_CHALLENGE_INCREMENT_SECONDS, MatchmakingConfig
-from lichess_api import LichessAPIError, LichessClient, ResourceNotFoundError
+from lichess_api import ChallengeClient, LichessAPIError, ResourceNotFoundError
 from matchmaking import AcceptedGame, parse_accepted_game
 
 NoticeCallback = Callable[[str], Awaitable[None] | None]
@@ -32,7 +32,7 @@ class ChallengeManager:
 
     def __init__(
         self,
-        api: LichessClient,
+        api: ChallengeClient,
         *,
         account_username: str,
         notice: NoticeCallback | None = None,
@@ -88,7 +88,7 @@ class ChallengeManager:
         challenge_id = payload.get("id")
         if not isinstance(challenge_id, str) or not challenge_id:
             return None
-        destination = payload.get("destUser") or {}
+        destination = cast("dict[str, Any]", payload.get("destUser") or {})
         opponent_name = str(
             destination.get("id") or destination.get("name") or self._target_username
         )
@@ -97,7 +97,7 @@ class ChallengeManager:
         color = str(payload.get("finalColor", "")).casefold()
         if color not in {"white", "black"}:
             color = "unknown"
-        perf_data = payload.get("perf") or {}
+        perf_data = cast("dict[str, Any]", payload.get("perf") or {})
         perf = str(perf_data.get("name") or payload.get("speed") or "Unknown")
         return AcceptedGame(
             game_id=challenge_id,
@@ -111,14 +111,14 @@ class ChallengeManager:
     def _event_matches_challenge(self, event: dict[str, Any]) -> bool:
         """Return True when a challenge event refers to this challenge."""
 
-        challenge = event.get("challenge")
+        challenge = cast("dict[str, Any] | None", event.get("challenge"))
         if not isinstance(challenge, dict):
             return False
         event_id = challenge.get("id")
         if self._challenge_id:
             return event_id == self._challenge_id
-        challenger = challenge.get("challenger") or {}
-        destination = challenge.get("destUser") or {}
+        challenger = cast("dict[str, Any]", challenge.get("challenger") or {})
+        destination = cast("dict[str, Any]", challenge.get("destUser") or {})
         challenger_id = str(challenger.get("id", "")).casefold()
         destination_id = str(destination.get("id", "")).casefold()
         return (
@@ -160,7 +160,7 @@ class ChallengeManager:
             if event_type == "challengeDeclined" and self._event_matches_challenge(
                 event
             ):
-                challenge = event.get("challenge") or {}
+                challenge = cast("dict[str, Any]", event.get("challenge") or {})
                 reason = challenge.get("declineReason")
                 detail = f": {reason}" if isinstance(reason, str) and reason else ""
                 self._failure_error = ChallengeError(

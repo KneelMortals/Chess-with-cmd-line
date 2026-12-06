@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from typing import Self
+from collections.abc import AsyncIterator
+from typing import Any, Self, cast
 
 import aiohttp
 import pytest
@@ -15,7 +16,7 @@ class StreamContent:
     def __init__(self, chunks: list[bytes]) -> None:
         self.chunks = chunks
 
-    async def iter_any(self):
+    async def iter_any(self) -> AsyncIterator[bytes]:
         for chunk in self.chunks:
             yield chunk
 
@@ -26,7 +27,7 @@ class StreamResponse:
         chunks: list[bytes] | None = None,
         *,
         status: int = 200,
-        payload: dict | None = None,
+        payload: dict[str, Any] | None = None,
     ) -> None:
         self.status = status
         self.payload = payload
@@ -44,12 +45,12 @@ class StreamResponse:
 
 
 class StreamSession:
-    def __init__(self, outcomes: list) -> None:
+    def __init__(self, outcomes: list[StreamResponse | Exception]) -> None:
         self.headers: dict[str, str] = {}
         self.outcomes = list(outcomes)
         self.calls = 0
 
-    def get(self, url: str, **kwargs) -> StreamResponse:
+    def get(self, url: str, **kwargs: Any) -> StreamResponse:
         self.calls += 1
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
@@ -90,10 +91,14 @@ async def test_game_stream_reconnects_and_resynchronizes() -> None:
             StreamResponse([game_full("mate", "e2e4")]),
         ]
     )
-    client = LichessClient("test-token", session=session, sleep=no_sleep)
+    client = LichessClient(
+        "test-token",
+        session=cast("aiohttp.ClientSession", session),
+        sleep=no_sleep,
+    )
     notices: list[str] = []
 
-    events = []
+    events: list[dict[str, Any]] = []
     async for event in client.stream_game(
         "abcd1234",
         on_reconnect=lambda message: notices.append(message),
@@ -129,7 +134,11 @@ async def test_game_stream_handles_multiple_ndjson_events_in_one_chunk() -> None
             StreamResponse([game_full("mate", "e2e4")]),
         ]
     )
-    client = LichessClient("test-token", session=session, sleep=no_sleep)
+    client = LichessClient(
+        "test-token",
+        session=cast("aiohttp.ClientSession", session),
+        sleep=no_sleep,
+    )
     events = [event async for event in client.stream_game("abcd1234")]
     assert [event["type"] for event in events] == ["gameFull", "gameState", "gameFull"]
 
@@ -142,7 +151,11 @@ async def test_game_stream_recovers_from_network_disconnect() -> None:
             StreamResponse([game_full("resign")]),
         ]
     )
-    client = LichessClient("test-token", session=session, sleep=no_sleep)
+    client = LichessClient(
+        "test-token",
+        session=cast("aiohttp.ClientSession", session),
+        sleep=no_sleep,
+    )
     events = [event async for event in client.stream_game("abcd1234")]
     assert len(events) == 1
     assert session.calls == 2
@@ -153,7 +166,11 @@ async def test_game_stream_404_is_not_retried() -> None:
     session = StreamSession(
         [StreamResponse(status=404, payload={"error": "Game not found"})]
     )
-    client = LichessClient("test-token", session=session, sleep=no_sleep)
+    client = LichessClient(
+        "test-token",
+        session=cast("aiohttp.ClientSession", session),
+        sleep=no_sleep,
+    )
     with pytest.raises(ResourceNotFoundError):
         _ = [event async for event in client.stream_game("missing")]
 
@@ -195,7 +212,11 @@ async def test_global_event_stream_reconnects() -> None:
         + b"\n"
     )
     session = StreamSession([StreamResponse([first]), StreamResponse([second])])
-    client = LichessClient("test-token", session=session, sleep=no_sleep)
+    client = LichessClient(
+        "test-token",
+        session=cast("aiohttp.ClientSession", session),
+        sleep=no_sleep,
+    )
     stream = client.stream_events()
     try:
         event_one = await anext(stream)

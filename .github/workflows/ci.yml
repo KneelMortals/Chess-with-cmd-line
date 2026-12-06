@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m venv venv
+          venv/bin/python -m pip install --upgrade pip
+          venv/bin/python -m pip install -r requirements-dev.txt
+
+      - name: Run the test suite
+        run: venv/bin/python -m pytest -q
+
+      - name: Lint
+        run: |
+          venv/bin/python -m ruff check .
+          venv/bin/python -m ruff format --check .
+
+      - name: Type check
+        run: |
+          venv/bin/python -m pyright --project pyrightconfig.json
+          venv/bin/python -m pyright --project pyrightconfig.strict.json

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import stat
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -29,31 +31,53 @@ class FakeCompleted:
         self.stderr = stderr
 
 
+def _new_calls() -> list[dict[str, Any]]:
+    """Create an empty list of captured security calls."""
+
+    return []
+
+
+@dataclass
+class SecurityCalls:
+    """The captured security command calls and the result to return."""
+
+    calls: list[dict[str, Any]] = field(default_factory=_new_calls)
+    result: FakeCompleted = field(default_factory=FakeCompleted)
+
+
 @pytest.fixture
-def security_calls(monkeypatch):
+def security_calls(monkeypatch: pytest.MonkeyPatch) -> SecurityCalls:
     """Capture the security command calls instead of touching the Keychain."""
 
-    calls: list[dict] = []
-    state = {"result": FakeCompleted()}
+    captured = SecurityCalls()
 
-    def fake_run(args, *, input=None, capture_output=False, text=False, check=False):
-        calls.append({"args": list(args), "input": input})
-        return state["result"]
+    def fake_run(
+        args: list[str],
+        *,
+        input: str | None = None,
+        capture_output: bool = False,
+        text: bool = False,
+        check: bool = False,
+    ) -> FakeCompleted:
+        captured.calls.append({"args": list(args), "input": input})
+        return captured.result
 
     monkeypatch.setattr("credentials.subprocess.run", fake_run)
-    return {"calls": calls, "state": state}
+    return captured
 
 
-def test_keychain_returns_nothing_when_the_item_is_missing(security_calls) -> None:
-    security_calls["state"]["result"] = FakeCompleted(returncode=44)
+def test_keychain_returns_nothing_when_the_item_is_missing(
+    security_calls: SecurityCalls,
+) -> None:
+    security_calls.result = FakeCompleted(returncode=44)
     store = MacOSKeychainStore()
 
     assert store.load() is None
 
 
-def test_keychain_loads_the_saved_credentials(security_calls) -> None:
+def test_keychain_loads_the_saved_credentials(security_calls: SecurityCalls) -> None:
     payload = json.dumps({"username": USERNAME, "token": TOKEN})
-    security_calls["state"]["result"] = FakeCompleted(stdout=payload)
+    security_calls.result = FakeCompleted(stdout=payload)
     store = MacOSKeychainStore()
 
     credentials = store.load()
@@ -63,12 +87,14 @@ def test_keychain_loads_the_saved_credentials(security_calls) -> None:
     assert credentials.token == TOKEN
 
 
-def test_keychain_save_keeps_the_token_out_of_the_arguments(security_calls) -> None:
+def test_keychain_save_keeps_the_token_out_of_the_arguments(
+    security_calls: SecurityCalls,
+) -> None:
     store = MacOSKeychainStore()
 
     store.save(Credentials(username=USERNAME, token=TOKEN))
 
-    call = security_calls["calls"][0]
+    call = security_calls.calls[0]
     arguments = " ".join(call["args"])
     assert TOKEN not in arguments
     assert TOKEN in (call["input"] or "")
@@ -76,16 +102,16 @@ def test_keychain_save_keeps_the_token_out_of_the_arguments(security_calls) -> N
     assert "-U" in call["args"]
 
 
-def test_keychain_save_reports_a_failure(security_calls) -> None:
-    security_calls["state"]["result"] = FakeCompleted(returncode=1)
+def test_keychain_save_reports_a_failure(security_calls: SecurityCalls) -> None:
+    security_calls.result = FakeCompleted(returncode=1)
     store = MacOSKeychainStore()
 
     with pytest.raises(CredentialError):
         store.save(Credentials(username=USERNAME, token=TOKEN))
 
 
-def test_keychain_clear_ignores_a_missing_item(security_calls) -> None:
-    security_calls["state"]["result"] = FakeCompleted(returncode=44)
+def test_keychain_clear_ignores_a_missing_item(security_calls: SecurityCalls) -> None:
+    security_calls.result = FakeCompleted(returncode=44)
     MacOSKeychainStore().clear()
 
 
@@ -118,7 +144,9 @@ def test_file_store_clear_removes_the_file(tmp_path: Path) -> None:
     assert store.load() is None
 
 
-def test_environment_token_wins_over_the_store(monkeypatch, tmp_path: Path) -> None:
+def test_environment_token_wins_over_the_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setenv("LICHESS_TOKEN", TOKEN)
     store = FileCredentialStore(tmp_path / "credentials.env")
     store.save(Credentials(username="someone_else", token="stored-token"))
@@ -131,7 +159,7 @@ def test_environment_token_wins_over_the_store(monkeypatch, tmp_path: Path) -> N
 
 
 def test_saved_credentials_are_used_when_the_environment_is_empty(
-    monkeypatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv("LICHESS_TOKEN", raising=False)
     store = FileCredentialStore(tmp_path / "credentials.env")
@@ -144,7 +172,7 @@ def test_saved_credentials_are_used_when_the_environment_is_empty(
 
 
 def test_no_credentials_are_reported_when_nothing_is_stored(
-    monkeypatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv("LICHESS_TOKEN", raising=False)
     store = FileCredentialStore(tmp_path / "missing.env")
@@ -155,7 +183,9 @@ def test_no_credentials_are_reported_when_nothing_is_stored(
     assert source == ""
 
 
-def test_the_credentials_file_can_be_overridden(monkeypatch, tmp_path: Path) -> None:
+def test_the_credentials_file_can_be_overridden(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     target = tmp_path / "custom.env"
     monkeypatch.setenv(CREDENTIALS_FILE_ENV, str(target))
 

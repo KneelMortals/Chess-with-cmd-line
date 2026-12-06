@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from collections import deque
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Self
+from typing import Any, Self, cast
 
+import aiohttp
 import pytest
 
 from config import MatchmakingConfig
@@ -15,9 +18,11 @@ from lichess_api import (
     AccountMismatchError,
     AuthenticationError,
     BadRequestError,
+    ConnectCallback,
     ForbiddenError,
     LichessAPIError,
     LichessClient,
+    NoticeCallback,
     RateLimitError,
     ResourceNotFoundError,
 )
@@ -30,7 +35,7 @@ class FakeContent:
     def __init__(self, chunks: list[bytes]) -> None:
         self.chunks = chunks
 
-    async def iter_any(self):
+    async def iter_any(self) -> AsyncIterator[bytes]:
         for chunk in self.chunks:
             yield chunk
 
@@ -39,7 +44,7 @@ class FakeResponse:
     def __init__(
         self,
         status: int = 200,
-        payload: dict | None = None,
+        payload: dict[str, Any] | None = None,
         *,
         text: str | None = None,
         chunks: list[bytes] | None = None,
@@ -69,9 +74,9 @@ class FakeSession:
     def __init__(self, responses: list[FakeResponse] | None = None) -> None:
         self.headers: dict[str, str] = {}
         self.responses = deque(responses or [])
-        self.requests: list[dict] = []
+        self.requests: list[dict[str, Any]] = []
 
-    def _next(self, method: str, url: str, **kwargs) -> FakeResponse:
+    def _next(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
         self.requests.append({"method": method, "url": url, **kwargs})
         if not self.responses:
             raise AssertionError(f"No fake response left for {method} {url}")
@@ -80,13 +85,13 @@ class FakeSession:
             raise response
         return response
 
-    def request(self, method: str, url: str, **kwargs) -> FakeResponse:
+    def request(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
         return self._next(method, url, **kwargs)
 
-    def post(self, url: str, **kwargs) -> FakeResponse:
+    def post(self, url: str, **kwargs: Any) -> FakeResponse:
         return self._next("POST", url, **kwargs)
 
-    def get(self, url: str, **kwargs) -> FakeResponse:
+    def get(self, url: str, **kwargs: Any) -> FakeResponse:
         return self._next("GET", url, **kwargs)
 
 
@@ -95,7 +100,7 @@ async def test_verify_account_matches_expected_username() -> None:
     session = FakeSession(
         [FakeResponse(payload={"id": "kneel_mortals", "username": "Kneel_Mortals"})]
     )
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     profile = await client.verify_account("kneel_mortals")
     assert profile["id"] == "kneel_mortals"
     assert session.headers["Authorization"] == f"Bearer {TOKEN}"
@@ -104,7 +109,7 @@ async def test_verify_account_matches_expected_username() -> None:
 @pytest.mark.asyncio
 async def test_verify_account_rejects_wrong_account() -> None:
     session = FakeSession([FakeResponse(payload={"id": "someone_else"})])
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     with pytest.raises(AccountMismatchError):
         await client.verify_account("kneel_mortals")
 
@@ -120,11 +125,13 @@ async def test_verify_account_rejects_wrong_account() -> None:
         (500, LichessAPIError),
     ],
 )
-async def test_http_failures_are_classified(status: int, exception_type: type) -> None:
+async def test_http_failures_are_classified(
+    status: int, exception_type: type[Exception]
+) -> None:
     session = FakeSession(
         [FakeResponse(status=status, payload={"error": f"HTTP {status} failure"})]
     )
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     with pytest.raises(exception_type):
         await client.get_account()
 
@@ -134,7 +141,7 @@ async def test_rate_limit_uses_lichess_recommended_wait() -> None:
     session = FakeSession(
         [FakeResponse(status=429, payload={"error": "Too many requests"})]
     )
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     with pytest.raises(RateLimitError) as caught:
         await client.get_account()
     assert caught.value.retry_after >= 60
@@ -157,7 +164,7 @@ async def test_rate_limit_pauses_the_next_api_request() -> None:
     )
     client = LichessClient(
         TOKEN,
-        session=session,
+        session=cast("aiohttp.ClientSession", session),
         sleep=fake_sleep,
         monotonic=lambda: now[0],
     )
@@ -171,7 +178,7 @@ async def test_rate_limit_pauses_the_next_api_request() -> None:
 @pytest.mark.asyncio
 async def test_move_requires_explicit_ok_response() -> None:
     session = FakeSession([FakeResponse(payload={"ok": True})])
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     await client.post_move("abcd1234", "e2e4")
     assert session.requests[0]["method"] == "POST"
     assert session.requests[0]["url"].endswith("/api/board/game/abcd1234/move/e2e4")
@@ -180,7 +187,7 @@ async def test_move_requires_explicit_ok_response() -> None:
 @pytest.mark.asyncio
 async def test_successful_status_without_ok_is_not_assumed_success() -> None:
     session = FakeSession([FakeResponse(payload={"ok": False})])
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     with pytest.raises(LichessAPIError):
         await client.post_move("abcd1234", "e2e4")
 
@@ -195,7 +202,7 @@ async def test_official_draw_resign_and_abort_endpoints() -> None:
             FakeResponse(payload={"ok": True}),
         ]
     )
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     await client.post_draw("game1", accept=True)
     await client.post_draw("game1", accept=False)
     await client.post_resign("game2")
@@ -210,7 +217,7 @@ async def test_official_draw_resign_and_abort_endpoints() -> None:
 @pytest.mark.asyncio
 async def test_seek_uses_official_form_parameters_and_stays_open() -> None:
     session = FakeSession([FakeResponse(chunks=[b"\n", b"\n"])])
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     async with client.create_seek(
         initial_minutes=15,
         increment_seconds=10,
@@ -231,7 +238,7 @@ async def test_seek_uses_official_form_parameters_and_stays_open() -> None:
 @pytest.mark.asyncio
 async def test_challenge_uses_official_form_parameters_and_stays_open() -> None:
     session = FakeSession([FakeResponse(chunks=[b"\n"])])
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
     async with client.create_challenge(
         "Opponent Name",
         initial_minutes=15,
@@ -255,7 +262,7 @@ async def test_challenge_uses_official_form_parameters_and_stays_open() -> None:
 @pytest.mark.asyncio
 async def test_cancelling_a_challenge_uses_the_official_endpoint() -> None:
     session = FakeSession([FakeResponse(payload={"ok": True})])
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
 
     await client.cancel_challenge("RkKmi9nN")
 
@@ -267,7 +274,7 @@ async def test_cancelling_a_challenge_uses_the_official_endpoint() -> None:
 @pytest.mark.asyncio
 async def test_a_challenge_for_an_unknown_user_is_not_found() -> None:
     session = FakeSession([FakeResponse(status=404, payload={"error": "No such user"})])
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
 
     with pytest.raises(ResourceNotFoundError):
         async with client.create_challenge(
@@ -283,7 +290,7 @@ async def test_a_challenge_for_an_unknown_user_is_not_found() -> None:
 async def test_html_error_pages_are_not_shown_to_the_user() -> None:
     html = '<!DOCTYPE html><html lang="en"><body>Not found</body></html>'
     session = FakeSession([FakeResponse(status=404, text=html)])
-    client = LichessClient(TOKEN, session=session)
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", session))
 
     with pytest.raises(ResourceNotFoundError) as error:
         await client.get_account()
@@ -293,14 +300,14 @@ async def test_html_error_pages_are_not_shown_to_the_user() -> None:
 
 
 def test_token_is_never_contained_in_repr() -> None:
-    client = LichessClient(TOKEN, session=FakeSession())
+    client = LichessClient(TOKEN, session=cast("aiohttp.ClientSession", FakeSession()))
     assert TOKEN not in repr(client)
     assert TOKEN not in str(client)
 
 
 class FakeSeekResponse:
     class Content:
-        async def iter_any(self):
+        async def iter_any(self) -> AsyncIterator[bytes]:
             if False:
                 yield b""
 
@@ -312,9 +319,16 @@ class FakeMatchmakingAPI:
         self.started = asyncio.Event()
         self.seek_count = 0
 
-    async def stream_events(self, *, on_connect=None, on_reconnect=None):
+    async def stream_events(
+        self,
+        *,
+        on_connect: ConnectCallback | None = None,
+        on_reconnect: NoticeCallback | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
         if on_connect is not None:
-            await on_connect()
+            result = on_connect()
+            if inspect.isawaitable(result):
+                await result
         await self.started.wait()
         yield {
             "type": "gameStart",
@@ -333,7 +347,9 @@ class FakeMatchmakingAPI:
         await asyncio.Future()
 
     @asynccontextmanager
-    async def create_seek(self, **kwargs):
+    async def create_seek(
+        self, **kwargs: Any
+    ) -> AsyncGenerator[FakeSeekResponse, None]:
         self.seek_count += 1
         self.started.set()
         yield FakeSeekResponse()
