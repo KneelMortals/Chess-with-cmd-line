@@ -72,10 +72,20 @@ jobs:
         run: |
           "$PY" -m chess_client --version
 
-      - name: Check the launcher script
+      # The launcher is run with the shell of its own platform. Calling
+      # cmd.exe from bash would not work, because bash rewrites the /c
+      # argument into a path before cmd ever sees it. The output goes to a
+      # file, so the reader never closes the pipe early.
+      - name: Check the launcher script on Windows
+        if: runner.os == 'Windows'
+        shell: cmd
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            cmd.exe /c run.cmd --version
-          else
-            ./run --version
-          fi
+          call run.cmd --version > launcher-output.txt
+          if errorlevel 1 exit /b 1
+          findstr /C:"Chess" launcher-output.txt
+
+      - name: Check the launcher script on macOS and Linux
+        if: runner.os != 'Windows'
+        run: |
+          ./run --version > launcher-output.txt
+          grep -q "Chess" launcher-output.txt
