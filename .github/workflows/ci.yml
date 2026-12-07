@@ -48,7 +48,8 @@ jobs:
           "$PY" -m pip install -r requirements-dev.txt
 
       - name: Run the test suite
-        run: "$PY" -m pytest -q
+        run: |
+          "$PY" -m pytest -q
 
       - name: Lint
         run: |
@@ -61,4 +62,5 @@ jobs:
           "$PY" -m pyright --project pyrightconfig.strict.json
 
       - name: Check the command line entry point
-        run: "$PY" -m chess_client --version
+        run: |
+          "$PY" -m chess_client --version
