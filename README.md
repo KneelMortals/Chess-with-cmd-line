@@ -339,6 +339,18 @@ ruff format --check .
 pyright
 ```
 
+To check the code for a platform other than the one you are running on:
+
+```sh
+pyright --pythonplatform Windows
+pyright --pythonplatform Linux
+pyright --pythonplatform Darwin
+```
+
+The CI runs the whole matrix on Linux, macOS, and Windows with Python 3.11,
+3.12, and 3.13, and type checks the project for all three platforms on every
+runner.
+
 The repository ships two Pyright configurations:
 
 | File | Mode | Used by |
