@@ -12,7 +12,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "kneel-mortals" }]
+authors = [{ name = "KneelMortals" }]
 keywords = ["chess", "lichess", "terminal", "cli", "board-game"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -34,8 +34,8 @@ dependencies = [
 chess = "chess_client.main:main"
 
 [project.urls]
-Homepage = "https://github.com/kneel-mortals/chess"
-Issues = "https://github.com/kneel-mortals/chess/issues"
+Homepage = "https://github.com/KneelMortals/Chess-with-cmd-line"
+Issues = "https://github.com/KneelMortals/Chess-with-cmd-line/issues"
 
 [tool.setuptools.dynamic]
 version = { attr = "chess_client.__version__" }

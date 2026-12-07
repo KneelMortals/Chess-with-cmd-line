@@ -41,7 +41,7 @@ It runs on **macOS, Linux, and Windows**.
 ### macOS and Linux
 
 ```sh
-git clone https://github.com/kneel-mortals/chess.git
+git clone https://github.com/KneelMortals/Chess-with-cmd-line.git
 cd chess
 ./run
 ```
@@ -49,7 +49,7 @@ cd chess
 ### Windows
 
 ```bat
-git clone https://github.com/kneel-mortals/chess.git
+git clone https://github.com/KneelMortals/Chess-with-cmd-line.git
 cd chess
 run.cmd
 ```
