@@ -169,7 +169,12 @@ class TerminalInput:
                 await asyncio.sleep(_POLL_INTERVAL_SECONDS)
                 continue
 
-            character = msvcrt.getwch()
+            try:
+                character = msvcrt.getwch()
+            except KeyboardInterrupt:
+                self._interrupt = True
+                self._queue.put_nowait("")
+                return
             if character in ("\x00", "\xe0"):
                 # A function or arrow key: two characters, both discarded.
                 with contextlib.suppress(EOFError, OSError):

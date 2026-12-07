@@ -216,7 +216,7 @@ class WindowsCredentialStore(CredentialStore):
         try:
             import ctypes
             from ctypes import wintypes
-        except ImportError as exc:  # pragma: no cover - Windows only
+        except (ImportError, ValueError) as exc:  # pragma: no cover - Windows only
             raise CredentialError(
                 "The Windows credential libraries are not available."
             ) from exc
