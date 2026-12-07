@@ -7,7 +7,7 @@ import contextlib
 import os
 import sys
 import threading
-from typing import Any
+from typing import Any, cast
 
 import chess
 
@@ -95,10 +95,18 @@ class TerminalInput:
     def _start_fd_reader(self) -> bool:
         """Use readiness callbacks, which Unix terminals provide."""
 
+        # `os.get_blocking` and `os.set_blocking` are not declared on every
+        # platform, so they are looked up by name. On Windows they only work
+        # for pipes, so a console handle raises and the reader is skipped.
+        get_blocking = cast("Any", getattr(os, "get_blocking", None))
+        set_blocking = cast("Any", getattr(os, "set_blocking", None))
+        if get_blocking is None or set_blocking is None:
+            return False
+
         try:
             fd = sys.stdin.fileno()
-            old_blocking = os.get_blocking(fd)
-            os.set_blocking(fd, False)
+            old_blocking = get_blocking(fd)
+            set_blocking(fd, False)
         except (AttributeError, OSError, NotImplementedError, ValueError):
             self._restore_fd()
             return False
@@ -114,8 +122,10 @@ class TerminalInput:
 
     def _restore_fd(self) -> None:
         if self._fd is not None and self._old_blocking is not None:
-            with contextlib.suppress(OSError):
-                os.set_blocking(self._fd, self._old_blocking)
+            set_blocking = cast("Any", getattr(os, "set_blocking", None))
+            if set_blocking is not None:
+                with contextlib.suppress(OSError):
+                    set_blocking(self._fd, self._old_blocking)
         self._fd = None
         self._old_blocking = None
 

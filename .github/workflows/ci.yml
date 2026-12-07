@@ -61,6 +61,13 @@ jobs:
           "$PY" -m pyright --project pyrightconfig.json
           "$PY" -m pyright --project pyrightconfig.strict.json
 
+      - name: Type check every target platform
+        run: |
+          for platform in Linux Windows Darwin; do
+            echo "pythonPlatform=$platform"
+            "$PY" -m pyright --project pyrightconfig.json --pythonplatform "$platform"
+          done
+
       - name: Check the command line entry point
         run: |
           "$PY" -m chess_client --version
