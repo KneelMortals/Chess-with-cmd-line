@@ -149,20 +149,23 @@ def test_env_file_is_found_next_to_the_project_metadata() -> None:
     assert config.ENV_FILE == PROJECT_ROOT / ".env"
 
 
-def test_bootstrapper_uses_the_platform_venv_layout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_bootstrapper_uses_the_platform_venv_layout() -> None:
     sys.path.insert(0, str(PROJECT_ROOT))
     try:
         import run as bootstrap
     finally:
         sys.path.remove(str(PROJECT_ROOT))
 
-    monkeypatch.setattr(bootstrap.os, "name", "nt")
-    assert bootstrap.venv_python().parts[-2:] == ("Scripts", "python.exe")
+    root = Path("/tmp/example")
 
-    monkeypatch.setattr(bootstrap.os, "name", "posix")
-    assert bootstrap.venv_python().parts[-2:] == ("bin", "python")
+    windows = bootstrap.venv_python(root, windows=True)
+    assert windows.parts[-2:] == ("Scripts", "python.exe")
+
+    other = bootstrap.venv_python(root, windows=False)
+    assert other.parts[-2:] == ("bin", "python")
+
+    # Without an explicit choice the current platform decides.
+    assert bootstrap.venv_python(root).parts[-1] in {"python", "python.exe"}
 
 
 async def _fake_run_app() -> int:

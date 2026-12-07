@@ -32,12 +32,17 @@ WATCHED_FILES = (
 )
 
 
-def venv_python() -> Path:
-    """Return the interpreter inside the project virtual environment."""
+def venv_python(venv_dir: Path, *, windows: bool | None = None) -> Path:
+    """Return the interpreter inside the project virtual environment.
 
-    if os.name == "nt":
-        return VENV_DIR / "Scripts" / "python.exe"
-    return VENV_DIR / "bin" / "python"
+    Windows puts it in `Scripts`, every other platform in `bin`.
+    """
+
+    if windows is None:
+        windows = os.name == "nt"
+    if windows:
+        return venv_dir / "Scripts" / "python.exe"
+    return venv_dir / "bin" / "python"
 
 
 def fingerprint() -> str:
@@ -69,7 +74,7 @@ def main() -> int:
         return 1
 
     interpreter = os.environ.get("PYTHON", "").strip() or sys.executable
-    python = venv_python()
+    python = venv_python(VENV_DIR)
 
     if not python.exists():
         print(f"Creating a virtual environment in {VENV_DIR}")

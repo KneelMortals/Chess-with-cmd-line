@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -122,9 +123,13 @@ def test_file_store_round_trip_uses_owner_only_permissions(tmp_path: Path) -> No
     store.save(Credentials(username=USERNAME, token=TOKEN))
 
     assert store.load() == Credentials(username=USERNAME, token=TOKEN)
-    mode = stat.S_IMODE(path.stat().st_mode)
-    assert mode == 0o600
     assert TOKEN not in path.read_text(encoding="utf-8").split("=", 1)[0]
+
+    if os.name == "posix":
+        # Windows has no POSIX permissions; it protects the file through the
+        # user profile directory instead.
+        mode = stat.S_IMODE(path.stat().st_mode)
+        assert mode == 0o600
 
 
 def test_file_store_returns_nothing_when_the_file_is_missing(tmp_path: Path) -> None:
