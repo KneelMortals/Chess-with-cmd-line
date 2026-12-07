@@ -1,5 +1,7 @@
 # Chess - Lichess Terminal Chess Client
 
+[![CI](https://github.com/KneelMortals/Chess-with-cmd-line/actions/workflows/ci.yml/badge.svg)](https://github.com/KneelMortals/Chess-with-cmd-line/actions/workflows/ci.yml)
+
 Chess is a text-only terminal client for playing real human games on
 Lichess with a regular account and a personal access token. There is no
 chessboard, ASCII board, browser, GUI, engine, evaluation, or move

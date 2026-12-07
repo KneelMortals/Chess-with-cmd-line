@@ -149,6 +149,20 @@ def test_env_file_is_found_next_to_the_project_metadata() -> None:
     assert config.ENV_FILE == PROJECT_ROOT / ".env"
 
 
+def test_windows_launcher_finds_a_python_interpreter() -> None:
+    script = (PROJECT_ROOT / "run.cmd").read_text(encoding="utf-8")
+
+    assert "run.py" in script
+    assert ":use_py" in script
+    assert ":use_python_path" in script
+    assert "if not errorlevel 1" in script
+    assert "exit /b %ERRORLEVEL%" in script
+    # Inside a parenthesised block the exit code is expanded before the
+    # command runs, so the launcher must not use blocks at all.
+    assert "(" not in script
+    assert ")" not in script
+
+
 def test_bootstrapper_uses_the_platform_venv_layout() -> None:
     sys.path.insert(0, str(PROJECT_ROOT))
     try:

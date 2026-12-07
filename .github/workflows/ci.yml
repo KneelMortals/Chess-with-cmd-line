@@ -71,3 +71,11 @@ jobs:
       - name: Check the command line entry point
         run: |
           "$PY" -m chess_client --version
+
+      - name: Check the launcher script
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cmd.exe /c run.cmd --version
+          else
+            ./run --version
+          fi
