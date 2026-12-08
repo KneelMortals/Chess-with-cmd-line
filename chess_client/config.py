@@ -7,7 +7,6 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_USERNAME = "kneel_mortals"
 LICHESS_BASE_URL = "https://lichess.org"
 USER_AGENT = "chess/1.0 (terminal chess client)"
 
@@ -164,15 +163,20 @@ def save_credentials(
     """Persist credentials in a private, Git-ignored dotenv file."""
 
     cleaned_token = token.strip()
-    cleaned_username = normalize_lichess_username(username)
     if not cleaned_token:
         raise ConfigurationError("The Lichess token cannot be empty.")
+    # An empty username means "do not pin an account".
+    cleaned_username = normalize_lichess_username(username) if username.strip() else ""
     if any(character in cleaned_token for character in "\r\n="):
         raise ConfigurationError("The Lichess token format is invalid.")
 
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_name(f".{path.name}.tmp")
-    payload = f"LICHESS_USERNAME={cleaned_username}\nLICHESS_TOKEN={cleaned_token}\n"
+    lines = []
+    if cleaned_username:
+        lines.append(f"LICHESS_USERNAME={cleaned_username}")
+    lines.append(f"LICHESS_TOKEN={cleaned_token}")
+    payload = "\n".join(lines) + "\n"
     try:
         descriptor = os.open(
             temporary_path,

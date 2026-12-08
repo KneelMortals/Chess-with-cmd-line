@@ -13,7 +13,6 @@ from typing import Any
 from . import __version__
 from .challenges import ChallengeError, ChallengeManager
 from .config import (
-    DEFAULT_USERNAME,
     MAX_CHALLENGE_INCREMENT_SECONDS,
     MAX_SEEK_INCREMENT_SECONDS,
     TIME_CONTROL_PRESETS,
@@ -660,14 +659,16 @@ async def play_challenge_game(
         await manager.cancel()
 
 
-def _ask_setup_value(label: str, default: str) -> str | None:
-    """Ask a plain question before the terminal enters raw input mode."""
+def _ask_setup_value(label: str) -> str | None:
+    """Ask a plain question before the terminal enters raw input mode.
+
+    An empty answer returns an empty string, which means "no value given".
+    """
 
     try:
-        answer = input(f"{label} [{default}]: ").strip()
+        return input(f"{label}: ").strip()
     except EOFError:
         return None
-    return answer or default
 
 
 def _read_hidden_token() -> str | None:
@@ -719,11 +720,15 @@ async def first_run_setup(
     ui.status()
 
     while True:
-        username_text = _ask_setup_value("Lichess username", DEFAULT_USERNAME)
+        username_text = _ask_setup_value(
+            "Lichess username (press Enter to use the token's account)"
+        )
         if username_text is None:
             raise KeyboardInterrupt
         try:
-            username = normalize_lichess_username(username_text)
+            username = (
+                normalize_lichess_username(username_text) if username_text else ""
+            )
         except ConfigurationError as exc:
             ui.error(str(exc))
             continue

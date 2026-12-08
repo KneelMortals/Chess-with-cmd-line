@@ -112,6 +112,11 @@ python-chess library on PyPI and the two must not overwrite each other.
 3. Start the client. It asks for your Lichess username and for the token. The
    token is read without echo, verified immediately, and only then stored.
 
+   The username is optional. Press Enter to skip it and the account that owns
+   the token is read from Lichess instead. Enter a username only when you want
+   to pin the token to that exact account; a token that belongs to a different
+   account is then rejected.
+
 Where the token is stored:
 
 | Platform | Store | Notes |
@@ -207,7 +212,7 @@ operation, while `no` declines. The client keeps `/draw`, `/accept`, and
 | Variable | Purpose |
 | --- | --- |
 | `LICHESS_TOKEN` | Use this token instead of the saved one. It is never written to disk. |
-| `LICHESS_USERNAME` | Pin the account the token must belong to. |
+| `LICHESS_USERNAME` | Pin the account the token must belong to. Leave it unset to use whichever account the token belongs to. |
 | `CHESS_CREDENTIAL_STORE` | `keychain`, `windows`, or `file` to force a credential store. |
 | `CHESS_CREDENTIALS_FILE` | Path of the fallback credentials file. |
 
