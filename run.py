@@ -28,7 +28,6 @@ MINIMUM_PYTHON = (3, 11)
 WATCHED_FILES = (
     "pyproject.toml",
     "requirements.txt",
-    "requirements-dev.txt",
 )
 
 

@@ -1,7 +1,0 @@
--r requirements.txt
--e .
-pytest>=8.3,<10
-pytest-asyncio>=0.25,<2
-pyyaml>=6,<7
-ruff>=0.6
-pyright>=1.1.390,<2

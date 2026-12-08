@@ -1,7 +1,5 @@
 # Chess - Lichess Terminal Chess Client
 
-[![CI](https://github.com/KneelMortals/Chess-with-cmd-line/actions/workflows/ci.yml/badge.svg)](https://github.com/KneelMortals/Chess-with-cmd-line/actions/workflows/ci.yml)
-
 Chess is a text-only terminal client for playing real human games on
 Lichess with a regular account and a personal access token. There is no
 chessboard, ASCII board, browser, GUI, engine, evaluation, or move
@@ -61,12 +59,14 @@ client. The first launch asks for your Lichess username and token,
 verifies them against `GET /api/account`, saves them, and never asks
 again.
 
-If you prefer to manage the environment yourself:
+If you prefer to manage the environment yourself, install the dependencies
+from `requirements.txt` and the project itself:
 
 ```sh
 # macOS and Linux
 python3 -m venv venv
 source venv/bin/activate
+pip install -r requirements.txt
 pip install -e .
 chess
 ```
@@ -75,6 +75,7 @@ chess
 rem Windows
 python -m venv venv
 venv\Scripts\activate
+pip install -r requirements.txt
 pip install -e .
 chess
 ```
@@ -225,9 +226,15 @@ chess_client/
   challenges.py     Direct challenges, acceptance, and cancellation
   game.py           SAN/UCI parser, authoritative state, clocks, game session
   terminal_ui.py    Plain-text rendering and non-blocking terminal line input
-tests/              Mocked unit and integration-style component tests
 run.py              Cross-platform bootstrapper used by run and run.cmd
+run                 Launcher for macOS and Linux
+run.cmd             Launcher for Windows
+requirements.txt    Runtime dependencies
+pyproject.toml      Packaging metadata for the `chess` command
 ```
+
+Every file in the repository is needed to run the client. The launchers create
+`venv`, install the dependencies, and start the client.
 
 The runtime flow is:
 
@@ -328,65 +335,6 @@ wait.
   Lichess statuses end the game and produce a final result.
 - **Shutdown:** event, seek, challenge, game-stream, and input tasks are
   cancelled and closed cleanly.
-
-## Testing
-
-```sh
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements-dev.txt
-python -m pytest -q
-ruff check .
-ruff format --check .
-pyright
-```
-
-To check the code for a platform other than the one you are running on:
-
-```sh
-pyright --pythonplatform Windows
-pyright --pythonplatform Linux
-pyright --pythonplatform Darwin
-```
-
-The CI runs the whole matrix on Linux, macOS, and Windows with Python 3.11,
-3.12, and 3.13, and type checks the project for all three platforms on every
-runner.
-
-The repository ships two Pyright configurations:
-
-| File | Mode | Used by |
-| --- | --- | --- |
-| `pyrightconfig.json` | `standard` | VS Code / Pylance and the default `pyright` run |
-| `pyrightconfig.strict.json` | `strict` | The stricter CI check (`pyright --project pyrightconfig.strict.json`) |
-
-Both point Pyright at the repository's `venv`, so the editor checks the same
-packages the client actually runs against.
-
-Both files also promote the `reportUnknown*` rules to `error`. Pylance applies
-those rules even in `standard` mode, while the `pyright` command-line tool
-leaves them off there. Enabling them explicitly keeps the editor and the
-command line in agreement, so a problem cannot appear in VS Code while the
-command line still reports success.
-
-The mocked test suite covers:
-
-- SAN and UCI parsing, castling, en passant, and all four promotion choices
-- Move-history synchronization and duplicate suppression
-- Duplicate move-submission prevention and rejected move handling
-- Clock synchronization and local interpolation
-- Game completion and result formatting
-- Account verification and username mismatch
-- HTTP 400, 401, 403, 404, and 429 behavior
-- Official seek, challenge, cancel, draw, resign, and abort paths and parameters
-- NDJSON chunk handling and game/global-event stream reconnection
-- Matchmaking and challenge duplicate-request prevention
-- Challenge acceptance, decline, cancellation, and event handling
-- Credential storage, resolution order, and token secrecy
-- The command line interface and the platform credential-store selection
-
-External HTTP responses are mocked. No live Lichess game is started by the test
-suite.
 
 ## Security notes
 

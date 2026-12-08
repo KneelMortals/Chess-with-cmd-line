@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_USERNAME = "kneel_mortals"
-EXPECTED_USERNAME = DEFAULT_USERNAME
 LICHESS_BASE_URL = "https://lichess.org"
 USER_AGENT = "chess/1.0 (terminal chess client)"
 
@@ -140,19 +139,6 @@ def load_local_env(path: Path = ENV_FILE) -> dict[str, str]:
     for key, value in values.items():
         os.environ.setdefault(key, value)
     return values
-
-
-def token_from_environment() -> str | None:
-    """Return the configured token, or None when first-run setup is needed."""
-
-    token = os.environ.get("LICHESS_TOKEN", "").strip()
-    return token or None
-
-
-def configured_username() -> str:
-    """Return the account username to verify, defaulting to the project account."""
-
-    return os.environ.get("LICHESS_USERNAME", "").strip() or DEFAULT_USERNAME
 
 
 def normalize_lichess_username(value: str) -> str:

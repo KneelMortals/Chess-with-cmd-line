@@ -54,18 +54,6 @@ class ChallengeManager:
         self._target_username = ""
         self._cancelled = False
 
-    @property
-    def active(self) -> bool:
-        return self._active
-
-    @property
-    def challenge_id(self) -> str | None:
-        return self._challenge_id
-
-    @property
-    def target_username(self) -> str:
-        return self._target_username
-
     async def _notify(self, message: str) -> None:
         if self._notice is None:
             return

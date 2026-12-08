@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import aiohttp
 
-from .config import USER_AGENT
+from .config import LICHESS_BASE_URL, USER_AGENT
 
 
 class LichessAPIError(RuntimeError):
@@ -171,7 +171,7 @@ class LichessClient:
         self,
         token: str,
         *,
-        base_url: str = "https://lichess.org",
+        base_url: str = LICHESS_BASE_URL,
         session: aiohttp.ClientSession | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
@@ -188,7 +188,7 @@ class LichessClient:
         self._rate_limit_until = 0.0
 
     def __repr__(self) -> str:
-        return "LichessClient(base_url='https://lichess.org', authenticated=True)"
+        return f"LichessClient(base_url={self._base_url!r}, authenticated=True)"
 
     async def __aenter__(self) -> Self:
         self._ensure_session()

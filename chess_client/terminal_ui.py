@@ -11,7 +11,6 @@ from typing import Any, cast
 
 import chess
 
-from .config import EXPECTED_USERNAME
 from .game import GameState
 
 # How often the Windows console is checked for new characters.
@@ -286,7 +285,7 @@ class TerminalUI:
         self._write("               CHESS")
         self._write("=========================================")
 
-    def account_connected(self, username: str = EXPECTED_USERNAME) -> None:
+    def account_connected(self, username: str) -> None:
         self._write(f"Account: {username}")
         self._write("Status: Connected")
 
