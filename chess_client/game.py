@@ -36,9 +36,7 @@ class GameFinishedError(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class MoveRecord:
     ply: int
-    color: chess.Color
     san: str
-    uci: str
 
 
 class MoveParser:
@@ -80,7 +78,6 @@ class StateChange:
     new_moves: tuple[MoveRecord, ...] = ()
     full_snapshot: bool = False
     resynchronized: bool = False
-    status: str = "started"
     result: str | None = None
     draw_offered_by_opponent: bool = False
     draw_offer_cleared: bool = False
@@ -95,7 +92,6 @@ class GameState:
         self.initial_fen = chess.STARTING_FEN
         self.initialized = False
         self.game_id = ""
-        self.variant = "standard"
         self.perf = "Unknown"
         self.rated = False
         self.my_color: chess.Color = chess.WHITE
@@ -213,10 +209,9 @@ class GameState:
                 ) from exc
             if move not in rebuilt.legal_moves:
                 raise GameStateError(f"Server supplied illegal move {uci!r}.")
-            color = rebuilt.turn
             san = rebuilt.san(move)
             rebuilt.push(move)
-            records.append(MoveRecord(ply=ply, color=color, san=san, uci=move.uci()))
+            records.append(MoveRecord(ply=ply, san=san))
         return rebuilt, records
 
     @staticmethod
@@ -374,8 +369,6 @@ class GameState:
         )
         rating = opponent.get("rating")
         self.opponent_rating = int(rating) if isinstance(rating, (int, float)) else None
-        variant = cast("dict[str, Any]", event.get("variant") or {})
-        self.variant = str(variant.get("key") or "standard")
         perf = cast("dict[str, Any]", event.get("perf") or {})
         self.perf = str(perf.get("name") or event.get("speed") or "Unknown")
         self.rated = bool(event.get("rated", False))
@@ -409,7 +402,6 @@ class GameState:
             new_moves=new_records,
             full_snapshot=True,
             resynchronized=was_initialized,
-            status=self.status,
             result=self.result_text(),
             draw_offered_by_opponent=self.opponent_draw_offer,
             draw_offer_cleared=False,
@@ -430,7 +422,6 @@ class GameState:
             new_moves=new_records,
             full_snapshot=False,
             resynchronized=False,
-            status=self.status,
             result=self.result_text(),
             draw_offered_by_opponent=self.opponent_draw_offer,
             draw_offer_cleared=previous_opponent_offer and not self.opponent_draw_offer,
@@ -459,10 +450,6 @@ class GameSession:
         self._on_update = on_update
         self._sleep = sleep
         self._pending_move: chess.Move | None = None
-
-    @property
-    def pending_move(self) -> chess.Move | None:
-        return self._pending_move
 
     async def run(self) -> None:
         """Consume the game stream until the game ends."""

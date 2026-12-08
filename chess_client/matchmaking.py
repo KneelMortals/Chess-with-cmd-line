@@ -78,13 +78,8 @@ class MatchmakingManager:
         self._failure = asyncio.Event()
         self._failure_error: Exception | None = None
         self._accepted: AcceptedGame | None = None
-        self._baseline_game_ids: set[str] = set()
         self._seen_game_ids: set[str] = set()
         self._cancelled = False
-
-    @property
-    def active(self) -> bool:
-        return self._active
 
     async def _notify(self, message: str) -> None:
         if self._notice is None:
@@ -117,7 +112,6 @@ class MatchmakingManager:
             self._seen_game_ids.add(accepted.game_id)
 
             if not self._accept_new_games:
-                self._baseline_game_ids.add(accepted.game_id)
                 continue
 
             self._accepted = accepted
@@ -167,7 +161,6 @@ class MatchmakingManager:
             self._failure.clear()
             self._failure_error = None
             self._accepted = None
-            self._baseline_game_ids.clear()
             self._seen_game_ids.clear()
 
             self._event_task = asyncio.create_task(
