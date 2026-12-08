@@ -25,11 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from .config import (
-    DEFAULT_USERNAME,
-    load_env_file,
-    save_credentials,
-)
+from .config import load_env_file, save_credentials
 
 KEYCHAIN_SERVICE = "chess-lichess"
 KEYCHAIN_ACCOUNT = "chess"
@@ -139,7 +135,7 @@ class MacOSKeychainStore(CredentialStore):
         if not isinstance(token, str) or not token.strip():
             return None
         if not isinstance(username, str) or not username.strip():
-            username = DEFAULT_USERNAME
+            username = ""
         return Credentials(username=username, token=token.strip())
 
     def load(self) -> Credentials | None:
@@ -296,7 +292,7 @@ class WindowsCredentialStore(CredentialStore):
             blob = credential.CredentialBlob
             size = credential.CredentialBlobSize
             raw = bytes(bytearray(blob[index] for index in range(size)))
-            username = credential.UserName or DEFAULT_USERNAME
+            username = credential.UserName or ""
         finally:
             library.CredFree(pointer)
 
@@ -347,7 +343,7 @@ class FileCredentialStore(CredentialStore):
         token = values.get("LICHESS_TOKEN", "").strip()
         if not token:
             return None
-        username = values.get("LICHESS_USERNAME", "").strip() or DEFAULT_USERNAME
+        username = values.get("LICHESS_USERNAME", "").strip()
         return Credentials(username=username, token=token)
 
     def save(self, credentials: Credentials) -> None:
