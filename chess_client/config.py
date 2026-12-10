@@ -172,7 +172,7 @@ def save_credentials(
 
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_name(f".{path.name}.tmp")
-    lines = []
+    lines: list[str] = []
     if cleaned_username:
         lines.append(f"LICHESS_USERNAME={cleaned_username}")
     lines.append(f"LICHESS_TOKEN={cleaned_token}")
